@@ -76,23 +76,7 @@ step_freepbx() {
 
 step_opensource() {
 	[ "$OSS" = yes ] || { echo "FREEPBX_FLAGS has no --opensourceonly, keeping commercial modules"; return 0; }
-	local mods left
-	for pass in 1 2 3 4; do
-		mods=$(fwconsole ma list 2>/dev/null | awk '/Commercial/ {print $2}') || true
-		[ -z "$mods" ] && break
-		echo "pass $pass: $mods"
-		for m in $mods; do fwconsole ma -f remove "$m" || echo "could not remove $m (will retry)"; done
-	done
-	fwconsole ma -f remove firewall || true
-	left=$(fwconsole ma list 2>/dev/null | awk '/Commercial/ {print $2}') || true
-	if [ -n "$left" ]; then
-		echo "WARNING: commercial modules still present: $left (ionCube loader kept so they keep working)"
-	else
-		apt-get purge -y sysadmin17 ioncube-loader-82 || true
-	fi
-	fwconsole reload || true
-	fwconsole restart || true
-	systemctl restart apache2 || true
+	bash /opt/pine/bizz.oss.sh
 }
 
 step_squid() {
