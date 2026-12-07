@@ -1,11 +1,11 @@
 #!/bin/bash
-# bizz-resume: resume first-boot setup after a failure and follow its log.
-# Installed on each unit as /usr/local/sbin/bizz-resume.
+# bizz.resume: resume first-boot setup after a failure and follow its log.
+# Installed on each unit as /usr/local/sbin/bizz.resume.
 #
-#   sudo bizz-resume               resume from the first unfinished step, then follow the log
-#   sudo bizz-resume --status      show which steps are done
-#   sudo bizz-resume --redo STEP   run STEP again (and anything after it that is not done)
-#   sudo bizz-resume --no-follow   start without following the log
+#   sudo bizz.resume               resume from the first unfinished step, then follow the log
+#   sudo bizz.resume --status      show which steps are done
+#   sudo bizz.resume --redo STEP   run STEP again (and anything after it that is not done)
+#   sudo bizz.resume --no-follow   start without following the log
 # Ctrl+C only stops following the log; setup keeps running.
 set -u
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
@@ -19,7 +19,7 @@ status() {
 	done < "$STATE/steps"
 	printf 'Service: %s' "$(systemctl is-active pine-firstboot)"
 	[ -f $STATE/provisioned ] && printf ', setup finished'
-	printf '\nSources: %s\n' "$(systemctl is-active bizzing-sources 2>/dev/null || true)"
+	printf '\nSources: %s\n' "$(systemctl is-active bizzing.sources 2>/dev/null || true)"
 }
 
 while [ $# -gt 0 ]; do

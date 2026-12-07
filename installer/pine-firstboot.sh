@@ -3,7 +3,7 @@
 # Runs from pine-firstboot.service. Log: /var/log/pine-firstboot.log
 #
 # Resumable: each step that succeeds leaves a marker in /var/lib/pine/done/<step> and is skipped
-# on the next run. If a step fails, setup stops there; fix the cause, then run: sudo bizz-resume
+# on the next run. If a step fails, setup stops there; fix the cause, then run: sudo bizz.resume
 set -uo pipefail
 exec > >(tee -a /var/log/pine-firstboot.log) 2>&1
 . /opt/pine/unit.env
@@ -14,7 +14,7 @@ say() { echo; echo "==> [pine] $*"; echo "[pine] $*" > /dev/tty1 2>/dev/null || 
 ip1() { hostname -I | awk '{print $1}'; }
 
 # The resume helper goes in first, so it is there even if a later step fails.
-install -m 755 /opt/pine/bizz-resume.sh /usr/local/sbin/bizz-resume 2>/dev/null || true
+install -m 755 /opt/pine/bizz.resume.sh /usr/local/sbin/bizz.resume 2>/dev/null || true
 
 # Run one step in a subshell with set -e. Skip it if already done; stop setup if it fails.
 run_step() {
@@ -24,7 +24,7 @@ run_step() {
 	( set -e; "step_$name" ); local rc=$?
 	if [ $rc -ne 0 ]; then
 		say "FAILED at step '$name' ($title), exit code $rc. Log: /var/log/pine-firstboot.log"
-		say "Fix the cause, then run: sudo bizz-resume   (finished steps are skipped)"
+		say "Fix the cause, then run: sudo bizz.resume   (finished steps are skipped)"
 		exit 1
 	fi
 	date -u +%FT%TZ > "$DONE_DIR/$name"
@@ -218,9 +218,9 @@ while IFS=: read -r name title; do run_step "$name" "$title"; done <<< "$STEPS"
 
 touch $STATE/provisioned
 systemctl disable pine-firstboot.service
-if ! systemctl is-active --quiet bizzing-sources; then
+if ! systemctl is-active --quiet bizzing.sources; then
 	say "Collecting GPL source code onto the unit (runs in the background, 1-2 hours)"
-	systemctl reset-failed bizzing-sources 2>/dev/null || true
-	systemd-run --unit=bizzing-sources --description="Collect GPL sources" /bin/bash /opt/pine/collect-sources.sh || true
+	systemctl reset-failed bizzing.sources 2>/dev/null || true
+	systemd-run --unit=bizzing.sources --description="Collect GPL sources" /bin/bash /opt/pine/collect-sources.sh || true
 fi
 say "DONE. Open http://$(ip1) in a browser to create the FreePBX admin account."

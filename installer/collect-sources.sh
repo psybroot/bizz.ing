@@ -1,17 +1,17 @@
 #!/bin/bash
 # Put the complete corresponding source of the installed free software on the unit itself
 # (GPLv2 s.3(a) / GPLv3 s.6(a)), so no written offer is needed.
-# Output: /usr/src/bizzing-sources/ with INDEX.txt. Safe to re-run; downloads only what is missing.
+# Output: /usr/src/bizzing.sources/ with INDEX.txt. Safe to re-run; downloads only what is missing.
 set -uo pipefail
-OUT=/usr/src/bizzing-sources
-LOG=/var/log/bizzing-sources.log
+OUT=/usr/src/bizzing.sources
+LOG=/var/log/bizzing.sources.log
 exec > >(tee -a "$LOG") 2>&1
 mkdir -p "$OUT"/{debian,asterisk,freepbx,erpnext,installer}
 export DEBIAN_FRONTEND=noninteractive
 echo "== $(date -u +%FT%TZ) collecting sources into $OUT"
 
 # 1) Debian source packages for everything installed from Debian
-cat > /etc/apt/sources.list.d/bizzing-deb-src.list <<'L'
+cat > /etc/apt/sources.list.d/bizzing.deb-src.list <<'L'
 deb-src http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware
 deb-src http://deb.debian.org/debian bookworm-updates main contrib non-free non-free-firmware
 deb-src http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
@@ -54,7 +54,7 @@ if [ -d /home/frappe/frappe-bench/apps ]; then
 fi
 
 # 5) This installer (the public build scripts)
-tar --exclude=pine/unit.env --exclude=pine/preseed.cfg -C /opt -czf "$OUT/installer/bizzing-installer.tar.gz" pine
+tar --exclude=pine/unit.env --exclude=pine/preseed.cfg -C /opt -czf "$OUT/installer/bizzing.installer.tar.gz" pine
 [ -f /opt/pine/pub-src.tar.gz ] && cp /opt/pine/pub-src.tar.gz "$OUT/installer/"
 [ -f /opt/pine/NOTICE ] && cp /opt/pine/NOTICE "$OUT/installer/"
 
