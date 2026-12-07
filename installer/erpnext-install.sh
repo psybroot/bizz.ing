@@ -22,7 +22,7 @@ echo "== packages"
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d
 trap 'rm -f /usr/sbin/policy-rc.d' EXIT
 apt-get install -y git python3-dev python3-venv python3-pip pipx pkg-config libmariadb-dev \
-	nginx supervisor xvfb libfontconfig1 fontconfig cron
+	nginx supervisor redis-server xvfb libfontconfig1 fontconfig cron
 # Node: FreePBX 17 installs NodeSource's nodejs. Debian's yarnpkg/npm packages depend on Debian
 # node-* packages that conflict with it ("held broken packages", seen on pine 2026-12-07), so yarn
 # comes from npm (or corepack) instead. Debian's nodejs is used only if there is no node at all.
@@ -66,10 +66,16 @@ F "pipx install frappe-bench || pipx upgrade frappe-bench"
 F "pipx install uv || pipx upgrade uv"
 F "cd ~ && [ -d frappe-bench/apps/frappe ] || { rm -rf frappe-bench; bench init --frappe-branch version-15 --python python3 frappe-bench; }"
 F "cd ~/frappe-bench && [ -d apps/erpnext ] || bench get-app --branch version-15 erpnext"
+# Site creation needs the bench's own Redis (queue 11000, cache 13000); supervisor runs them later.
+F "cd ~/frappe-bench && for c in config/redis_queue.conf config/redis_cache.conf; do redis-server \$c --daemonize yes; done; sleep 1"
+# A site left half-made by an earlier failed run is dropped and created again.
+F "cd ~/frappe-bench && if [ -d sites/$SITE ] && ! bench --site $SITE list-apps 2>/dev/null | grep -q erpnext; then bench drop-site $SITE --force --no-backup --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' || rm -rf sites/$SITE; fi"
 F "cd ~/frappe-bench && [ -d sites/$SITE ] || bench new-site $SITE --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' --admin-password '$ERP_ADMIN_PASS' --install-app erpnext"
 F "cd ~/frappe-bench && bench use $SITE && bench --site $SITE enable-scheduler && bench --site $SITE set-maintenance-mode off"
 F "cd ~/frappe-bench && bench set-nginx-port $SITE 8080"
 
+redis-cli -p 11000 shutdown nosave 2>/dev/null || true
+redis-cli -p 13000 shutdown nosave 2>/dev/null || true
 echo "== production (supervisor + nginx on 8080)"
 cd /home/frappe/frappe-bench
 yes | /home/frappe/.local/bin/bench setup production frappe
