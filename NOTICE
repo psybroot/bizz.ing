@@ -1,15 +1,19 @@
-This installer sets up open-source software. Main components and licences:
+This appliance installer sets up free and open-source software. Main components and licences:
 
 - Debian GNU/Linux 12 ............ various free licences (mostly GPL), https://www.debian.org/legal/
+- Linux kernel ................... GPLv2, https://www.kernel.org
 - Asterisk ....................... GPLv2, Sangoma Technologies, https://www.asterisk.org
 - FreePBX 17 (open-source modules) GPLv3+ / AGPLv3, Sangoma Technologies, https://www.freepbx.org
 - Squid .......................... GPLv2+, https://www.squid-cache.org
 - ERPNext 15 ..................... GPLv3, Frappe Technologies, https://erpnext.com
 - Frappe Framework ............... MIT, https://frappe.io
 
-"Asterisk", "FreePBX", "Debian", "ERPNext" and "Mac mini" are trademarks of their owners. This project is not
-affiliated with or endorsed by them.
+"Asterisk", "FreePBX", "Debian", "ERPNext", "Linux" and "Mac mini" are trademarks of their owners.
+This project is not affiliated with or endorsed by them.
 
-Source code: the complete corresponding source code of the free software installed on each unit is stored
-on the unit itself in /usr/src/bizzing-sources (see INDEX.txt there). It is collected automatically on first
-boot by installer/collect-sources.sh. More information: https://bizz.ing
+Source code
+- On every unit: /usr/src/bizzing-sources (see INDEX.txt), collected on first boot by installer/collect-sources.sh.
+- Online: https://bizz.ing/source lists each component, version, licence and source download. Source archives for
+  each release are published on GitHub Releases: https://github.com/__GITHUB_REPO__/releases
+- By request: email code@bizz.ing. Valid for at least three years after the last unit of a release is supplied,
+  for no more than the cost of physically performing the distribution.

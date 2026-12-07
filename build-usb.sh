@@ -29,6 +29,7 @@ echo "== Making the preseed for $HOSTNAME"
 mkdir -p "$WORK/add/pine"
 cp "$SRC"/installer/*.sh "$SRC"/installer/*.service "$WORK/add/pine/"
 cp "$UNIT" "$WORK/add/pine/unit.env"
+cp -r "$SRC/site" "$SRC/tools" "$SRC/NOTICE" "$WORK/add/pine/"
 (cd "$SRC" && tar --exclude=.git -czf "$WORK/add/pine/pub-src.tar.gz" .)
 python3 -I - "$SRC/installer/preseed.template.cfg" "$WORK/add/preseed.cfg" <<PY
 import sys
@@ -50,6 +51,6 @@ cat "$USB/$INITRD" "$WORK/extra.gz" > "$USB/pine-boot/initrd.gz"
 cp "$USB/vmlinuz" "$USB/pine-boot/vmlinuz"
 cp -R "$WORK/iso/EFI" "$WORK/iso/boot" "$WORK/iso/.disk" "$USB/" 2>/dev/null || true
 cp "$SRC/grub.cfg" "$USB/boot/grub/grub.cfg.new" && mv -f "$USB/boot/grub/grub.cfg.new" "$USB/boot/grub/grub.cfg"
-cp "$WORK"/add/pine/* "$USB/pine/"
+cp -r "$WORK"/add/pine/* "$USB/pine/"
 sync
 echo "== Done: stick for $HOSTNAME ($IP)"

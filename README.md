@@ -1,4 +1,4 @@
-# Mac mini phone + business appliance installer (https://bizz.ing)
+# Mac mini phone + business appliance installer
 
 Unattended installer that turns an Intel Mac mini (Late 2014, Macmini7,1) into an appliance running
 Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid proxy and, on 8 GB+ units, ERPNext 15.
@@ -24,6 +24,7 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
 3. Create a secrets file outside git: `PBXADMIN_HASH='<output of openssl passwd -6>'`
 4. `bash build-usb.sh /Volumes/<STICK> path/to/unit.env path/to/secrets.env`
 
-## Licences
-See NOTICE. `installer/sng_freepbx_debian_install.sh` is Sangoma's GPLv3+ FreePBX installer, included unmodified
+## Licences and source code
+See NOTICE and https://bizz.ing/source. Source archives per release: GitHub Releases of this repo
+(`tools/package-release-sources.sh` builds them). Requests: code@bizz.ing. `installer/sng_freepbx_debian_install.sh` is Sangoma's GPLv3+ FreePBX installer, included unmodified
 as an offline fallback.

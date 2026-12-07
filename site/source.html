@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Source code and licences | bizz.ing</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+  th { background: #f5f5f5; }
+  code { background: #f5f5f5; padding: 0 .2rem; }
+</style>
+</head>
+<body>
+<h1>Source code and licences</h1>
+<p>Our appliances run free and open-source software. You have the right to receive, study, modify and share the
+source code of that software under its licences. This page lists the main components of release
+<strong>{{RELEASE}}</strong> (updated {{DATE}}) with their licences and source downloads.</p>
+
+<table>
+  <thead><tr><th>Component</th><th>Version</th><th>Licence</th><th>Source</th></tr></thead>
+  <tbody>
+{{ROWS}}
+  </tbody>
+</table>
+
+<h2>Other ways to get the source</h2>
+<ul>
+  <li><strong>On the appliance:</strong> every unit stores the complete corresponding source in
+      <code>/usr/src/bizzing-sources</code> (see <code>INDEX.txt</code>).</li>
+  <li><strong>All releases:</strong> <a href="https://github.com/__GITHUB_REPO__/releases">GitHub Releases</a>,
+      with SHA256 checksums.</li>
+  <li><strong>By email:</strong> <a href="mailto:code@bizz.ing">code@bizz.ing</a>. This offer is valid for at least
+      three years after we last supply a unit of a release, at no more than our cost of distribution.</li>
+</ul>
+
+<h2>Licence terms we follow</h2>
+<ul>
+  <li>GPL and AGPL software is provided with its complete corresponding source code, including any changes we make.</li>
+  <li>Licence texts are included with each component (Debian packages: <code>/usr/share/doc/&lt;package&gt;/copyright</code>).</li>
+  <li>Our own business applications are separate programs that communicate with Asterisk, FreePBX and ERPNext
+      through their network interfaces. They are not part of the GPL-licensed works.</li>
+  <li>We do not ship Sangoma's commercial FreePBX modules.</li>
+</ul>
+
+<h2>Trademarks</h2>
+<p>Asterisk and FreePBX are trademarks of Sangoma Technologies. Debian is a trademark of Software in the Public
+Interest, Inc. ERPNext and Frappe are trademarks of Frappe Technologies. Linux is a trademark of Linus Torvalds.
+Mac mini is a trademark of Apple Inc. We are not affiliated with or endorsed by these owners.</p>
+</body>
+</html>

@@ -56,6 +56,7 @@ fi
 # 5) This installer (the public build scripts)
 tar --exclude=pine/unit.env --exclude=pine/preseed.cfg -C /opt -czf "$OUT/installer/bizzing-installer.tar.gz" pine
 [ -f /opt/pine/pub-src.tar.gz ] && cp /opt/pine/pub-src.tar.gz "$OUT/installer/"
+[ -f /opt/pine/NOTICE ] && cp /opt/pine/NOTICE "$OUT/installer/"
 
 # Index
 {
