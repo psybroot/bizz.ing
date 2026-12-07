@@ -164,6 +164,7 @@ step_erpnext() {
 		echo "ERPNext: SKIPPED - only $((MEM_KB/1024)) MB RAM, needs 8 GB" > $STATE/erpnext-note
 	else
 		bash /opt/pine/erpnext-install.sh || { echo "ERPNext install failed, see /var/log/pine-erpnext.log"; return 1; }
+		bash /opt/pine/bizz.erpbrand.sh || echo "ERPNext branding failed (not fatal); re-run: sudo bash /opt/pine/bizz.erpbrand.sh"
 		echo "ERPNext: http://$(ip1):8080  (logins in /root/erpnext-credentials.txt)" > $STATE/erpnext-note
 	fi
 	cat $STATE/erpnext-note
