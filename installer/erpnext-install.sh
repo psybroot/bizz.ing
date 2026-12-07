@@ -62,7 +62,9 @@ id frappe >/dev/null 2>&1 || adduser --disabled-password --gecos "ERPNext" frapp
 chmod 711 /home/frappe
 F() { sudo -u frappe -H bash -lc "export PATH=\$HOME/.local/bin:\$PATH; $*"; }
 F "pipx install frappe-bench || pipx upgrade frappe-bench"
-F "cd ~ && [ -d frappe-bench ] || bench init --frappe-branch version-15 --python python3 frappe-bench"
+# Newer bench versions create the Python env with uv (seen 2026-12-07: "No such file or directory: 'uv'")
+F "pipx install uv || pipx upgrade uv"
+F "cd ~ && [ -d frappe-bench/apps/frappe ] || { rm -rf frappe-bench; bench init --frappe-branch version-15 --python python3 frappe-bench; }"
 F "cd ~/frappe-bench && [ -d apps/erpnext ] || bench get-app --branch version-15 erpnext"
 F "cd ~/frappe-bench && [ -d sites/$SITE ] || bench new-site $SITE --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' --admin-password '$ERP_ADMIN_PASS' --install-app erpnext"
 F "cd ~/frappe-bench && bench use $SITE && bench --site $SITE enable-scheduler && bench --site $SITE set-maintenance-mode off"
