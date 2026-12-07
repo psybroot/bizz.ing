@@ -17,6 +17,10 @@ if [ -f "$CRED" ]; then . "$CRED"; else
 fi
 
 echo "== packages"
+# Apache (FreePBX) holds port 80, so a fresh nginx would fail to start with its default site and
+# break the apt run. Stop services from starting during the install; nginx is started on 8080 later.
+printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d
+trap 'rm -f /usr/sbin/policy-rc.d' EXIT
 apt-get install -y git python3-dev python3-venv python3-pip pipx pkg-config libmariadb-dev \
 	nginx supervisor xvfb libfontconfig1 fontconfig cron
 # Node: FreePBX 17 installs NodeSource's nodejs. Debian's yarnpkg/npm packages depend on Debian
@@ -37,7 +41,7 @@ if curl -fsSL -o /tmp/$WK https://github.com/wkhtmltopdf/packaging/releases/down
 else
 	apt-get install -y wkhtmltopdf
 fi
-rm -f /etc/nginx/sites-enabled/default
+rm -f /etc/nginx/sites-enabled/default /usr/sbin/policy-rc.d
 
 echo "== MariaDB: utf8mb4 defaults and an admin user for bench"
 cat > /etc/mysql/mariadb.conf.d/90-frappe.cnf <<'C'
