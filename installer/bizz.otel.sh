@@ -75,6 +75,11 @@ $( [ -d /home/frappe/frappe-bench ] && echo "      - {endpoint: http://127.0.0.1
     start_at: beginning
     storage: file_storage
     resource: {service.name: unattended-upgrades}
+  filelog/backup:
+    include: [/var/log/bizz-backup.log]
+    start_at: beginning
+    storage: file_storage
+    resource: {service.name: bizz-backup}
 processors:
   memory_limiter: {check_interval: 2s, limit_mib: 200, spike_limit_mib: 50}
   resourcedetection: {detectors: [system], system: {hostname_sources: [os]}}
@@ -97,7 +102,7 @@ service:
       processors: [memory_limiter, resourcedetection, resource, batch]
       exporters: [otlp_http]
     logs:
-      receivers: [filelog/setup, filelog/fail2ban, filelog/updates]
+      receivers: [filelog/setup, filelog/fail2ban, filelog/updates, filelog/backup]
       processors: [memory_limiter, resourcedetection, resource, batch]
       exporters: [otlp_http]
 YAML
