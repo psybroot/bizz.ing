@@ -18,11 +18,11 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
 - `unit.env.example` per-unit settings (keep real ones private)
 
 ## Build a stick
-1. Format a 2 GB+ stick: MS-DOS (FAT), Master Boot Record.
+1. Format a 2 GB+ stick: MS-DOS (FAT), Master Boot Record, named BIZZ (the name is not required by the scripts).
 2. Put on its top level `debian-12.15.0-amd64-netinst.iso`, and `vmlinuz` + `initrd.gz` from
    https://deb.debian.org/debian/dists/bookworm/main/installer-amd64/current/images/hd-media/
 3. Create a secrets file outside git: `PBXADMIN_HASH='<output of openssl passwd -6>'`
-4. `bash build-usb.sh /Volumes/<STICK> path/to/unit.env path/to/secrets.env`
+4. `bash build-usb.sh /Volumes/BIZZ path/to/unit.env path/to/secrets.env`
 
 ## Licences and source code
 See NOTICE and https://bizz.ing/source. Source archives per release: GitHub Releases of this repo
