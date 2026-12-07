@@ -84,10 +84,16 @@ systemctl start supervisor
 systemctl start nginx
 cd /home/frappe/frappe-bench
 { yes || true; } | /home/frappe/.local/bin/bench setup production frappe
-{ yes || true; } | sudo -u frappe -H /home/frappe/.local/bin/bench setup nginx
 ln -sf /home/frappe/frappe-bench/config/nginx.conf /etc/nginx/conf.d/frappe-bench.conf
 ln -sf /home/frappe/frappe-bench/config/supervisor.conf /etc/supervisor/conf.d/frappe-bench.conf
-nginx -t && systemctl restart nginx
+# bench's nginx config logs with format "main", which Debian's nginx.conf does not define
+if ! grep -rqs "log_format[[:space:]]\+main" /etc/nginx/nginx.conf /etc/nginx/conf.d/; then
+	cat > /etc/nginx/conf.d/00-log-format-main.conf <<'N'
+log_format main '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent"';
+N
+fi
+nginx -t
+systemctl restart nginx
 systemctl start supervisor && sleep 2
 supervisorctl reread && supervisorctl update
 echo "== ERPNext ready on port 8080"
