@@ -84,7 +84,7 @@ processors:
       - {key: service.namespace, value: bizz, action: upsert}
   batch: {}
 exporters:
-  otlphttp:
+  otlp_http:
     endpoint: http://$GW:4318
     headers: {Authorization: "Bearer \${env:BIZZ_OTEL_TOKEN}"}
     sending_queue: {storage: file_storage}
@@ -95,11 +95,11 @@ service:
     metrics:
       receivers: [hostmetrics, httpcheck]
       processors: [memory_limiter, resourcedetection, resource, batch]
-      exporters: [otlphttp]
+      exporters: [otlp_http]
     logs:
       receivers: [filelog/setup, filelog/fail2ban, filelog/updates]
       processors: [memory_limiter, resourcedetection, resource, batch]
-      exporters: [otlphttp]
+      exporters: [otlp_http]
 YAML
 grep -v '^OTELCOL_OPTIONS=\|^BIZZ_OTEL_TOKEN=' $CONF/otelcol-contrib.conf 2>/dev/null > $CONF/otelcol-contrib.conf.new || true
 printf 'OTELCOL_OPTIONS="--config=%s/config.yaml"\nBIZZ_OTEL_TOKEN=%s\n' "$CONF" "$TOKEN" >> $CONF/otelcol-contrib.conf.new
@@ -109,5 +109,5 @@ BIZZ_OTEL_TOKEN=x /usr/bin/otelcol-contrib validate --config=$CONF/config.yaml.n
 mv $CONF/config.yaml.new $CONF/config.yaml; mv $CONF/otelcol-contrib.conf.new $CONF/otelcol-contrib.conf
 systemctl enable otelcol-contrib >/dev/null 2>&1; systemctl restart otelcol-contrib; sleep 3
 systemctl is-active --quiet otelcol-contrib || { journalctl -u otelcol-contrib -n 30 --no-pager; exit 1; }
-if curl -s -o /dev/null -m 5 "http://$GW:4318/"; then R=reachable; else R="NOT reachable (data waits in the queue)"; fi
+if curl -s -o /dev/null -m 5 "http://$GW:4318/"; then R=reachable; else R="NOT reachable yet (data waits in the queue; the SSH tunnel from pingala connects within a minute)"; fi
 echo "monitoring: collector running; gateway $GW:4318 $R"
