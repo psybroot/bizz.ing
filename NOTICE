@@ -10,6 +10,6 @@ This installer sets up open-source software. Main components and licences:
 "Asterisk", "FreePBX", "Debian", "ERPNext" and "Mac mini" are trademarks of their owners. This project is not
 affiliated with or endorsed by them.
 
-Written offer for source code: for at least three years from the date a unit is supplied, the supplier will
-provide the complete corresponding source code of the GPL-licensed software installed on it, on request,
-for no more than the cost of distribution. Contact: https://bizz.ing (email address to be added)
+Source code: the complete corresponding source code of the free software installed on each unit is stored
+on the unit itself in /usr/src/bizzing-sources (see INDEX.txt there). It is collected automatically on first
+boot by installer/collect-sources.sh. More information: https://bizz.ing

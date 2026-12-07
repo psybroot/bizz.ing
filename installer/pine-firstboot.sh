@@ -150,4 +150,7 @@ step "Unit record"
 } > /root/unit-record.txt
 mkdir -p /var/lib/pine && touch /var/lib/pine/provisioned
 systemctl disable pine-firstboot.service
+step "Collecting GPL source code onto the unit (runs in the background, 1-2 hours)"
+systemd-run --unit=bizzing-sources --description="Collect GPL sources" /bin/bash /opt/pine/collect-sources.sh || true
+
 step "DONE. Open http://$(hostname -I | awk '{print $1}') in a browser to create the FreePBX admin account."

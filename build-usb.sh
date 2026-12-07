@@ -29,6 +29,7 @@ echo "== Making the preseed for $HOSTNAME"
 mkdir -p "$WORK/add/pine"
 cp "$SRC"/installer/*.sh "$SRC"/installer/*.service "$WORK/add/pine/"
 cp "$UNIT" "$WORK/add/pine/unit.env"
+(cd "$SRC" && tar --exclude=.git -czf "$WORK/add/pine/pub-src.tar.gz" .)
 python3 -I - "$SRC/installer/preseed.template.cfg" "$WORK/add/preseed.cfg" <<PY
 import sys
 src, dst = sys.argv[1:]
