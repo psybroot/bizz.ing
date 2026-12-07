@@ -1,6 +1,6 @@
 #!/bin/bash
 # ERPNext 15 on the same Debian 12 box as FreePBX 17.
-# - Shares FreePBX's MariaDB 10.11 (own databases, own admin user) and Debian's Node 18 / Python 3.11.
+# - Shares FreePBX's MariaDB 10.11 (own databases, own admin user), FreePBX's NodeSource Node and Debian's Python 3.11.
 # - Uses its own Redis instances (bench, ports 11000/13000), not FreePBX's.
 # - nginx on port 8080 (FreePBX keeps Apache on 80/443). Gunicorn on 127.0.0.1:8000.
 # ERPNext 16 is not used: it needs Python 3.14, Node 24 and MariaDB 11.8, which would disturb FreePBX.
@@ -18,8 +18,18 @@ fi
 
 echo "== packages"
 apt-get install -y git python3-dev python3-venv python3-pip pipx pkg-config libmariadb-dev \
-	nginx supervisor yarnpkg xvfb libfontconfig1 fontconfig cron
-ln -sf /usr/bin/yarnpkg /usr/local/bin/yarn
+	nginx supervisor xvfb libfontconfig1 fontconfig cron
+# Node: FreePBX 17 installs NodeSource's nodejs. Debian's yarnpkg/npm packages depend on Debian
+# node-* packages that conflict with it ("held broken packages", seen on pine 2026-12-07), so yarn
+# comes from npm (or corepack) instead. Debian's nodejs is used only if there is no node at all.
+command -v node >/dev/null || apt-get install -y nodejs npm
+NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
+[ "$NODE_MAJOR" -ge 18 ] || { echo "Node $NODE_MAJOR is too old, ERPNext 15 needs Node 18+"; exit 1; }
+[ "$(readlink /usr/local/bin/yarn 2>/dev/null)" = /usr/bin/yarnpkg ] && rm -f /usr/local/bin/yarn
+if ! command -v yarn >/dev/null; then
+	npm install -g yarn || { corepack enable && corepack prepare yarn@1 --activate; }
+fi
+echo "node $(node -v), yarn $(yarn -v)"
 # wkhtmltopdf with patched Qt (PDF headers/footers); fall back to Debian's build
 WK=wkhtmltox_0.12.6.1-3.bookworm_amd64.deb
 if curl -fsSL -o /tmp/$WK https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/$WK; then
