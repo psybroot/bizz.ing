@@ -204,7 +204,8 @@ erpnext:ERPNext 15 (accounting/ERP) - needs 8 GB RAM
 record:Unit record"
 echo "$STEPS" > $STATE/steps
 say "Setup run started $(date -u +%FT%TZ)"
-while IFS=: read -r name title; do run_step "$name" "$title"; done <<< "$STEPS"
+# Steps get stdin from /dev/null: installers that read stdin (Sangoma's does) must not eat the step list.
+while IFS=: read -r name title; do run_step "$name" "$title" < /dev/null; done <<< "$STEPS"
 
 touch $STATE/provisioned
 systemctl disable pine-firstboot.service
