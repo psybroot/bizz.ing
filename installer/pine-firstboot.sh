@@ -201,7 +201,35 @@ step_record() {
 	} > /root/unit-record.txt
 }
 
+step_console() {
+	# The mini's own screen in fluorescent green on black (like macOS Terminal's Homebrew profile).
+	cat > /usr/local/sbin/bizz.console <<'U'
+#!/bin/sh
+# Linux console: palette green (2) and bright green (A) = #28FE14, then green-on-black as default.
+for t in 1 2 3 4 5 6; do
+	[ -e /dev/tty$t ] || continue
+	printf '\033]P228FE14\033]PA28FE14' > /dev/tty$t
+	TERM=linux setterm --foreground green --background black --bold on --store < /dev/tty$t > /dev/tty$t 2>/dev/null || true
+done
+U
+	chmod 755 /usr/local/sbin/bizz.console
+	cat > /etc/systemd/system/bizz.console.service <<'U'
+[Unit]
+Description=Green-on-black console colours
+After=systemd-vconsole-setup.service
+Before=getty.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bizz.console
+[Install]
+WantedBy=multi-user.target
+U
+	systemctl daemon-reload
+	systemctl enable --now bizz.console.service
+}
+
 STEPS="mac:Mac mini fixes
+console:Green console colours
 internet:Waiting for internet
 freepbx:Installing FreePBX 17 (30-60 minutes, do not power off)
 opensource:Removing Sangoma commercial modules (open-source only build)
