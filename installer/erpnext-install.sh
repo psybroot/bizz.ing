@@ -74,7 +74,8 @@ yes | /home/frappe/.local/bin/bench setup production frappe
 yes | sudo -u frappe -H /home/frappe/.local/bin/bench setup nginx
 ln -sf /home/frappe/frappe-bench/config/nginx.conf /etc/nginx/conf.d/frappe-bench.conf
 ln -sf /home/frappe/frappe-bench/config/supervisor.conf /etc/supervisor/conf.d/frappe-bench.conf
-nginx -t && systemctl reload nginx
-supervisorctl reread && supervisorctl update
 systemctl enable nginx supervisor
+nginx -t && systemctl restart nginx
+systemctl start supervisor && sleep 2
+supervisorctl reread && supervisorctl update
 echo "== ERPNext ready on port 8080"
