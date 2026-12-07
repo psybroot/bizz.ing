@@ -18,6 +18,14 @@ ISO=debian-12.15.0-amd64-netinst.iso
 SUM=cd4462c06aa8892e692c0c4b9c17802f38c8ab8690e85cbfb5ccaa5956e9af17
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 INITRD=initrd.gz; [ -f "$USB/initrd.gz" ] || INITRD=initrd   # Safari may unpack it to "initrd"
+# Safety: only ever write to a mounted volume named BIZZ (checked on macOS with diskutil)
+[ "$(basename "$USB")" = BIZZ ] || { echo "Refusing: $USB is not a volume named BIZZ"; exit 1; }
+if command -v diskutil >/dev/null; then
+	INFO=$(diskutil info "$USB" 2>/dev/null) || { echo "Refusing: $USB is not a mounted volume"; exit 1; }
+	echo "$INFO" | grep -Eq '^ *Volume Name: +BIZZ$' || { echo "Refusing: the volume at $USB is not labelled BIZZ"; exit 1; }
+	echo "$INFO" | grep -Eq '^ *Mount Point: +'"$USB"'$' || { echo "Refusing: $USB is not a mount point"; exit 1; }
+	echo "$INFO" | grep -Eq '^ *(Device Location: +External|Removable Media: +(Removable|Yes))' || { echo "Refusing: $USB is not an external/removable disk"; exit 1; }
+fi
 for f in "$ISO" vmlinuz "$INITRD"; do [ -f "$USB/$f" ] || { echo "Missing $USB/$f"; exit 1; }; done
 
 echo "== Checking ISO checksum"
