@@ -6,6 +6,8 @@
 # The stick root must already hold debian-12.15.0-amd64-netinst.iso, vmlinuz and initrd.gz (or initrd)
 # from Debian's bookworm hd-media installer images.
 set -euo pipefail
+export COPYFILE_DISABLE=1   # macOS: no ._ resource files
+command -v python3 >/dev/null || { echo "python3 is needed (macOS: xcode-select --install)"; exit 1; }
 USB=${1:?stick root}; UNIT=${2:?unit.env}; SECRETS=${3:?secrets env file}
 SRC=$(cd "$(dirname "$0")" && pwd)
 . "$UNIT"; . "$SECRETS"
@@ -19,7 +21,8 @@ INITRD=initrd.gz; [ -f "$USB/initrd.gz" ] || INITRD=initrd   # Safari may unpack
 for f in "$ISO" vmlinuz "$INITRD"; do [ -f "$USB/$f" ] || { echo "Missing $USB/$f"; exit 1; }; done
 
 echo "== Checking ISO checksum"
-echo "$SUM  $USB/$ISO" | sha256sum -c -
+# sha256sum on Linux, shasum on macOS
+if command -v sha256sum >/dev/null; then echo "$SUM  $USB/$ISO" | sha256sum -c -; else echo "$SUM  $USB/$ISO" | shasum -a 256 -c -; fi
 file "$USB/vmlinuz" "$USB/$INITRD" || true
 
 echo "== Extracting EFI boot files from the ISO"
@@ -30,7 +33,7 @@ mkdir -p "$WORK/add/pine"
 cp "$SRC"/installer/*.sh "$SRC"/installer/*.service "$WORK/add/pine/"
 cp "$UNIT" "$WORK/add/pine/unit.env"
 cp -r "$SRC/site" "$SRC/tools" "$SRC/NOTICE" "$WORK/add/pine/"
-(cd "$SRC" && tar --exclude=.git -czf "$WORK/add/pine/pub-src.tar.gz" .)
+(cd "$SRC" && COPYFILE_DISABLE=1 tar --exclude=.git --exclude=._* --exclude=.DS_Store -czf "$WORK/add/pine/pub-src.tar.gz" .)
 python3 -I - "$SRC/installer/preseed.template.cfg" "$WORK/add/preseed.cfg" <<PY
 import sys
 src, dst = sys.argv[1:]
