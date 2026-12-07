@@ -1,0 +1,16 @@
+[Unit]
+Description=pine first-boot provisioning (Mac fixes, FreePBX 17, firewall)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/pine/provisioned
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/pine/pine-firstboot.sh
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=0
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

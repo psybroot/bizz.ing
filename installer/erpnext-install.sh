@@ -1,0 +1,66 @@
+#!/bin/bash
+# ERPNext 15 on the same Debian 12 box as FreePBX 17.
+# - Shares FreePBX's MariaDB 10.11 (own databases, own admin user) and Debian's Node 18 / Python 3.11.
+# - Uses its own Redis instances (bench, ports 11000/13000), not FreePBX's.
+# - nginx on port 8080 (FreePBX keeps Apache on 80/443). Gunicorn on 127.0.0.1:8000.
+# ERPNext 16 is not used: it needs Python 3.14, Node 24 and MariaDB 11.8, which would disturb FreePBX.
+set -euo pipefail
+exec > >(tee -a /var/log/pine-erpnext.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+SITE=erp.local
+rand() { head -c 48 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c "${1:-20}"; }
+CRED=/root/erpnext-credentials.txt
+if [ -f "$CRED" ]; then . "$CRED"; else
+	DB_ADMIN_PASS=$(rand); ERP_ADMIN_PASS=$(rand 16)
+	printf 'DB_ADMIN_PASS=%s\nERP_ADMIN_PASS=%s\n# ERPNext login: Administrator / ERP_ADMIN_PASS at http://<ip>:8080\n' "$DB_ADMIN_PASS" "$ERP_ADMIN_PASS" > "$CRED"
+	chmod 600 "$CRED"
+fi
+
+echo "== packages"
+apt-get install -y git python3-dev python3-venv python3-pip pipx pkg-config libmariadb-dev \
+	nginx supervisor yarnpkg xvfb libfontconfig1 fontconfig cron
+ln -sf /usr/bin/yarnpkg /usr/local/bin/yarn
+# wkhtmltopdf with patched Qt (PDF headers/footers); fall back to Debian's build
+WK=wkhtmltox_0.12.6.1-3.bookworm_amd64.deb
+if curl -fsSL -o /tmp/$WK https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/$WK; then
+	apt-get install -y /tmp/$WK
+else
+	apt-get install -y wkhtmltopdf
+fi
+rm -f /etc/nginx/sites-enabled/default
+
+echo "== MariaDB: utf8mb4 defaults and an admin user for bench"
+cat > /etc/mysql/mariadb.conf.d/90-frappe.cnf <<'C'
+[mysqld]
+character-set-client-handshake = FALSE
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci
+[mysql]
+default-character-set = utf8mb4
+C
+systemctl restart mariadb
+mysql -e "CREATE USER IF NOT EXISTS 'frappe_admin'@'localhost' IDENTIFIED BY '$DB_ADMIN_PASS'; \
+	ALTER USER 'frappe_admin'@'localhost' IDENTIFIED BY '$DB_ADMIN_PASS'; \
+	GRANT ALL PRIVILEGES ON *.* TO 'frappe_admin'@'localhost' WITH GRANT OPTION; FLUSH PRIVILEGES;"
+
+echo "== frappe user and bench"
+id frappe >/dev/null 2>&1 || adduser --disabled-password --gecos "ERPNext" frappe
+chmod 711 /home/frappe
+F() { sudo -u frappe -H bash -lc "export PATH=\$HOME/.local/bin:\$PATH; $*"; }
+F "pipx install frappe-bench || pipx upgrade frappe-bench"
+F "cd ~ && [ -d frappe-bench ] || bench init --frappe-branch version-15 --python python3 frappe-bench"
+F "cd ~/frappe-bench && [ -d apps/erpnext ] || bench get-app --branch version-15 erpnext"
+F "cd ~/frappe-bench && [ -d sites/$SITE ] || bench new-site $SITE --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' --admin-password '$ERP_ADMIN_PASS' --install-app erpnext"
+F "cd ~/frappe-bench && bench use $SITE && bench --site $SITE enable-scheduler && bench --site $SITE set-maintenance-mode off"
+F "cd ~/frappe-bench && bench set-nginx-port $SITE 8080"
+
+echo "== production (supervisor + nginx on 8080)"
+cd /home/frappe/frappe-bench
+yes | /home/frappe/.local/bin/bench setup production frappe
+yes | sudo -u frappe -H /home/frappe/.local/bin/bench setup nginx
+ln -sf /home/frappe/frappe-bench/config/nginx.conf /etc/nginx/conf.d/frappe-bench.conf
+ln -sf /home/frappe/frappe-bench/config/supervisor.conf /etc/supervisor/conf.d/frappe-bench.conf
+nginx -t && systemctl reload nginx
+supervisorctl reread && supervisorctl update
+systemctl enable nginx supervisor
+echo "== ERPNext ready on port 8080"

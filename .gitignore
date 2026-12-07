@@ -1,0 +1,10 @@
+secrets/
+*.env.local
+credentials-*.txt
+unit-record*.txt
+*.iso
+vmlinuz
+initrd
+initrd.gz
+._*
+.DS_Store
