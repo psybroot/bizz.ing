@@ -1,4 +1,4 @@
-# Mac mini phone + business appliance installer
+# Mac mini phone + business appliance installer (https://bizz.ing)
 
 Unattended installer that turns an Intel Mac mini (Late 2014, Macmini7,1) into an appliance running
 Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid proxy and, on 8 GB+ units, ERPNext 15.
