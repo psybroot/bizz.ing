@@ -37,17 +37,47 @@ step "Waiting for internet"
 for i in $(seq 1 90); do curl -fsS -o /dev/null https://deb.debian.org/ && break; sleep 5; done
 
 step "Installing FreePBX 17 (30-60 minutes, do not power off)"
-cd /tmp
-if curl -fsSL -o sng_freepbx_debian_install.sh \
-	https://github.com/FreePBX/sng_freepbx_debian_install/raw/master/sng_freepbx_debian_install.sh; then
-	cp sng_freepbx_debian_install.sh /opt/pine/sng_freepbx_debian_install.downloaded.sh
+# Sangoma's --opensourceonly aborts the whole install if any single commercial module fails to
+# remove (seen on pine, 2026-12-07). So run the full install, then remove commercial modules ourselves.
+OSS=no; case " $FREEPBX_FLAGS " in *" --opensourceonly "*) OSS=yes ;; esac
+SNG_FLAGS=$(echo " $FREEPBX_FLAGS " | sed 's/ --opensourceonly / /g')
+if [ -f /var/lib/pine/freepbx-installed ]; then
+	echo "FreePBX install already completed earlier, skipping"
 else
-	echo "Download failed, using the copy from the USB stick"
-	cp /opt/pine/sng_freepbx_debian_install.sh .
+	cd /tmp
+	if curl -fsSL -o sng_freepbx_debian_install.sh \
+		https://github.com/FreePBX/sng_freepbx_debian_install/raw/master/sng_freepbx_debian_install.sh; then
+		cp sng_freepbx_debian_install.sh /opt/pine/sng_freepbx_debian_install.downloaded.sh
+	else
+		echo "Download failed, using the copy from the USB stick"
+		cp /opt/pine/sng_freepbx_debian_install.sh .
+		SNG_FLAGS="$SNG_FLAGS --skipversion"
+	fi
+	if ! bash sng_freepbx_debian_install.sh $SNG_FLAGS; then
+		step "FreePBX install FAILED - see /var/log/pbx/ and /var/log/pine-firstboot.log. Re-run: systemctl restart pine-firstboot"
+		exit 1
+	fi
+	mkdir -p /var/lib/pine && touch /var/lib/pine/freepbx-installed
 fi
-if ! bash sng_freepbx_debian_install.sh $FREEPBX_FLAGS; then
-	step "FreePBX install FAILED - see /var/log/pbx/ and /var/log/pine-firstboot.log. Re-run: systemctl restart pine-firstboot"
-	exit 1
+
+if [ "$OSS" = yes ]; then
+	step "Removing Sangoma commercial modules (open-source only build)"
+	for pass in 1 2 3 4; do
+		mods=$(fwconsole ma list 2>/dev/null | awk '/Commercial/ {print $2}')
+		[ -z "$mods" ] && break
+		echo "pass $pass: $mods"
+		for m in $mods; do fwconsole ma -f remove "$m" || echo "could not remove $m (will retry)"; done
+	done
+	fwconsole ma -f remove firewall || true
+	left=$(fwconsole ma list 2>/dev/null | awk '/Commercial/ {print $2}')
+	if [ -n "$left" ]; then
+		echo "WARNING: commercial modules still present: $left (ionCube loader kept so they keep working)"
+	else
+		apt-get purge -y sysadmin17 ioncube-loader-82 || true
+	fi
+	fwconsole reload || true
+	fwconsole restart || true
+	systemctl restart apache2 || true
 fi
 
 step "Squid caching proxy (LAN only, port 3128)"
