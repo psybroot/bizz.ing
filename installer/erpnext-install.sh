@@ -72,7 +72,7 @@ F "cd ~/frappe-bench && for c in config/redis_queue.conf config/redis_cache.conf
 F "cd ~/frappe-bench && if [ -d sites/$SITE ] && ! bench --site $SITE list-apps 2>/dev/null | grep -q erpnext; then bench drop-site $SITE --force --no-backup --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' || rm -rf sites/$SITE; fi"
 F "cd ~/frappe-bench && [ -d sites/$SITE ] || bench new-site $SITE --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' --admin-password '$ERP_ADMIN_PASS' --install-app erpnext"
 F "cd ~/frappe-bench && bench use $SITE && bench --site $SITE enable-scheduler && bench --site $SITE set-maintenance-mode off"
-F "cd ~/frappe-bench && bench set-nginx-port $SITE 8080"
+F "cd ~/frappe-bench && { yes || true; } | bench set-nginx-port $SITE 8080"
 
 redis-cli -p 11000 shutdown nosave 2>/dev/null || true
 redis-cli -p 13000 shutdown nosave 2>/dev/null || true
