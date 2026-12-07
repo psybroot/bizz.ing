@@ -77,12 +77,16 @@ F "cd ~/frappe-bench && bench set-nginx-port $SITE 8080"
 redis-cli -p 11000 shutdown nosave 2>/dev/null || true
 redis-cli -p 13000 shutdown nosave 2>/dev/null || true
 echo "== production (supervisor + nginx on 8080)"
+# bench reloads nginx and supervisor, so both must be running first (the apt install did not start them)
+systemctl enable nginx supervisor
+rm -f /etc/nginx/sites-enabled/default
+systemctl start supervisor
+systemctl start nginx
 cd /home/frappe/frappe-bench
 yes | /home/frappe/.local/bin/bench setup production frappe
 yes | sudo -u frappe -H /home/frappe/.local/bin/bench setup nginx
 ln -sf /home/frappe/frappe-bench/config/nginx.conf /etc/nginx/conf.d/frappe-bench.conf
 ln -sf /home/frappe/frappe-bench/config/supervisor.conf /etc/supervisor/conf.d/frappe-bench.conf
-systemctl enable nginx supervisor
 nginx -t && systemctl restart nginx
 systemctl start supervisor && sleep 2
 supervisorctl reread && supervisorctl update
