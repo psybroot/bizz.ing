@@ -134,6 +134,8 @@ enabled = true
 logpath = /var/log/asterisk/full
 port = 5060,5061
 U
+	# phones and PCs on the unit's own LAN are never banned (a mistyped SIP password would lock a desk phone out)
+	sed -i "s|^ignoreip = .*|ignoreip = 127.0.0.1/8 $LAN_CIDR|" /etc/fail2ban/jail.d/pine.local
 	systemctl restart fail2ban || true
 }
 

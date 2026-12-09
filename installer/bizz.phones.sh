@@ -10,14 +10,14 @@
 # are never in git or in tofu. Unit-to-unit passwords (bizz/trunk/<peer>: secret) are put there by tofu.
 # Only extensions this script created are changed or removed; ones made in the FreePBX web pages are left alone.
 #
-# Numbering: extensions are 3 digits (100-899). Each unit has a 2-digit site code (10-79); from any unit,
-# dial <site><ext> to reach an extension on another unit (pine = 11, so pine's 101 is 11101 from elsewhere).
+# Numbering: extensions are 4 digits (1000-8999). Each unit has a 2-digit site code (10-79); from any unit,
+# dial <site><ext> to reach an extension on another unit (pine = 11, so pine's 1001 is 111001 from elsewhere).
 # Calls arriving from another unit show the caller as <their site><ext>, so call-back works.
 #
 # Wanted state on stdin (no secrets):
 #   {"unit":"pine","ip":"192.168.1.151","lan_cidr":"192.168.1.0/24","site":11,
 #    "phone_tz":"GMT-08:00","phone_dst":"start=3/8/7/2;end=11/1/7/2;save=1",
-#    "extensions":{"101":{"name":"Desk","mac":"aabbccddeeff"}},
+#    "extensions":{"1001":{"name":"Desk","mac":"aabbccddeeff"}},
 #    "peers":{"oak":{"site":12,"ip":"192.168.2.20"}}}
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)"; exit 1; }
@@ -57,7 +57,7 @@ cmd_apply() {
 	UNIT=$(jq -r .unit <<<"$J"); IP=$(jq -r .ip <<<"$J"); LAN=$(jq -r .lan_cidr <<<"$J")
 	SITE=$(jq -r .site <<<"$J"); TZ=$(jq -r '.phone_tz // "GMT+00:00"' <<<"$J"); DST=$(jq -r '.phone_dst // ""' <<<"$J")
 	[[ "$SITE" =~ ^[1-7][0-9]$ ]] || die "site must be 10-79 (got $SITE)"
-	jq -r '.extensions | keys[]' <<<"$J" | grep -vxE '[1-8][0-9]{2}' && die "extensions must be 100-899" || true
+	jq -r '.extensions | keys[]' <<<"$J" | grep -vxE '[1-8][0-9]{3}' && die "extensions must be 1000-8999" || true
 	install -d -m 755 /var/lib/bizz; touch "$STATE"
 
 	# 1. passwords in OpenBao (generated once, kept on re-runs)
@@ -156,16 +156,16 @@ EOF
 	{
 		echo "; bizz.phones - dialling between bizz units. Do not edit (tofu rewrites it)."
 		echo "[from-internal-custom]"
-		echo "exten => _${SITE}XXX,1,Goto(from-internal,\${EXTEN:2},1) ; own site code"
+		echo "exten => _${SITE}XXXX,1,Goto(from-internal,\${EXTEN:2},1) ; own site code"
 		for peer in $(jq -r '.peers | keys[]' <<<"$J"); do
 			psite=$(jq -r --arg p "$peer" '.peers[$p].site' <<<"$J")
-			echo "exten => _${psite}XXX,1,Dial(PJSIP/\${EXTEN:2}@bizz-$peer,60)"
+			echo "exten => _${psite}XXXX,1,Dial(PJSIP/\${EXTEN:2}@bizz-$peer,60)"
 			echo " same => n,Hangup()"
 		done
 		cat <<'EOF'
 
 [from-bizz-unit]
-exten => _XXX,1,Set(CALLERID(num)=${BIZZ_PEER_SITE}${CALLERID(num)})
+exten => _XXXX,1,Set(CALLERID(num)=${BIZZ_PEER_SITE}${CALLERID(num)})
  same => n,Goto(ext-local,${EXTEN},1)
 exten => _X.,1,Hangup(21)
 EOF
@@ -224,6 +224,13 @@ EOF
 		mv /etc/apache2/conf-available/bizz-prov.conf.new /etc/apache2/conf-available/bizz-prov.conf
 		a2enconf -q bizz-prov; apache2ctl configtest; systemctl reload apache2
 	else rm -f /etc/apache2/conf-available/bizz-prov.conf.new; fi
+
+	# 5. never ban the unit's own LAN in fail2ban (units installed before this was in first boot)
+	local F=/etc/fail2ban/jail.d/pine.local
+	if [ -f $F ] && ! grep -qxF "ignoreip = 127.0.0.1/8 $LAN" $F; then
+		sed -i "s|^ignoreip = .*|ignoreip = 127.0.0.1/8 $LAN|" $F && systemctl restart fail2ban
+		echo "fail2ban: $LAN is never banned"
+	fi
 
 	fwconsole reload >/dev/null
 	echo "phones applied on $UNIT (site $SITE): extensions $(paste -sd' ' "$STATE"), unit links: $(jq -r '.peers | keys | join(" ")' <<<"$J")"
