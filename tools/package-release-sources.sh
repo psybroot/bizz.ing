@@ -15,7 +15,7 @@ mkdir -p "$OUT"; cd "$OUT"
 
 echo "== Packaging"
 tar -C "$SRC" -cf - debian | split -b $PART -d -a 2 - "bizzing.$TAG-debian-sources.tar.part"
-for c in asterisk freepbx erpnext installer; do
+for c in asterisk freepbx erpnext identity installer; do
 	[ -d "$SRC/$c" ] && tar -C "$SRC" -czf "bizzing.$TAG-$c-sources.tar.gz" "$c"
 done
 cp "$SRC/INDEX.txt" "bizzing.$TAG-INDEX.txt"
