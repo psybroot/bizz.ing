@@ -11,11 +11,16 @@ export DEBIAN_FRONTEND=noninteractive
 echo "== $(date -u +%FT%TZ) collecting sources into $OUT"
 
 # 1) Debian source packages for everything installed from Debian
+# Add deb-src only if the system has none (avoids apt's "configured multiple times" warnings)
+if grep -qhs '^deb-src' /etc/apt/sources.list $(ls /etc/apt/sources.list.d/*.list 2>/dev/null | grep -v bizzing.deb-src); then
+	rm -f /etc/apt/sources.list.d/bizzing.deb-src.list
+else
 cat > /etc/apt/sources.list.d/bizzing.deb-src.list <<'L'
 deb-src http://deb.debian.org/debian bookworm main contrib non-free non-free-firmware
 deb-src http://deb.debian.org/debian bookworm-updates main contrib non-free non-free-firmware
 deb-src http://security.debian.org/debian-security bookworm-security main contrib non-free non-free-firmware
 L
+fi
 apt-get update -qq
 dpkg-query -W -f='${source:Package} ${source:Version}\n' | sort -u > "$OUT/debian/installed-sources.txt"
 : > "$OUT/debian/missing.txt"
