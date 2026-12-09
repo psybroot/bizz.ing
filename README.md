@@ -14,11 +14,22 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
 - `build-usb.sh` builds the FAT32 install stick for one unit
 - `iso_extract.py` pulls the UEFI boot files out of the Debian ISO (Python stdlib only)
 - `grub.cfg` boot menu
-- `installer/` preseed template, model and disk checks, first-boot service and scripts
+- `installer/` preseed template, model and disk checks, first-boot service and scripts, plus the tools
+  installed on each unit:
+  - `bizz.resume.sh` resume or redo first-boot steps; `bizz.console.sh` the console screen
+  - `bizz.oss.sh` keeps FreePBX to open-source modules only
+  - `bizz.tunnel.sh` Cloudflare tunnel (cloudflared) and the unit's home page
+  - `bizz.erpbrand.sh` ERPNext branding; `bizz.erp2fa.sh` ERPNext two-factor login (authenticator app)
+  - `bizz.otel.sh` OpenTelemetry Collector (health, service checks, logs)
+  - `bizz.backup.sh` nightly FreePBX + ERPNext backup
+  - `collect-sources.sh` copies the source of everything installed to /usr/src/bizzing.sources
+- `site/source.html` template for the public source and licences page, https://bizz.ing/source
+- `tools/package-release-sources.sh` builds the source archives for a release
 - `unit.env.example` per-unit settings (keep real ones private)
 
 ## Build a stick
-1. Format a 2 GB+ stick: MS-DOS (FAT), Master Boot Record, named BIZZ (the name is not required by the scripts).
+1. Format a 2 GB+ stick: MS-DOS (FAT), Master Boot Record, named BIZZ. `build-usb.sh` refuses to write
+   to anything but a mounted external volume labelled BIZZ, and never formats it.
 2. Put on its top level `debian-12.15.0-amd64-netinst.iso`, and `vmlinuz` + `initrd.gz` from
    https://deb.debian.org/debian/dists/bookworm/main/installer-amd64/current/images/hd-media/
 3. Create a secrets file outside git: `PBXADMIN_HASH='<output of openssl passwd -6>'`
