@@ -78,7 +78,7 @@ install_binaries() {
 
 accounts() {
 	getent group bizzsec >/dev/null || addgroup --system bizzsec >/dev/null
-	id spire >/dev/null 2>&1 || adduser --system --group --home /var/lib/spire --no-create-home spire >/dev/null
+	id spire >/dev/null 2>&1 || adduser --system --group --home /var/lib/spire spire >/dev/null
 	id cloudflared >/dev/null 2>&1 || adduser --system --group --home /nonexistent --no-create-home cloudflared >/dev/null
 	usermod -aG bizzsec openbao; usermod -aG bizzsec cloudflared
 	id otelcol-contrib >/dev/null 2>&1 && usermod -aG bizzsec otelcol-contrib
@@ -383,7 +383,9 @@ db() {
 	command -v mysql >/dev/null && systemctl is-active -q mariadb || { say "MariaDB not running; skipping database engine"; return 0; }
 	export BAO_TOKEN; BAO_TOKEN=$(/usr/local/bin/bizz.secret token)
 	bao secrets list -format=json | jq -e '."database/"' >/dev/null || bao secrets enable database >/dev/null
-	if ! bao read database/config/mariadb >/dev/null 2>&1; then
+	# (Re)done until OpenBao has rotated its own MariaDB password once (marker file); after that nobody knows it.
+	local mark=/var/lib/openbao/.bizz-db-rotated
+	if [ ! -f $mark ] || ! bao read database/config/mariadb >/dev/null 2>&1; then
 		local p; p=$(head -c 48 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)
 		mysql <<SQL
 CREATE USER IF NOT EXISTS 'bao'@'localhost' IDENTIFIED BY '$p';
@@ -393,9 +395,11 @@ FLUSH PRIVILEGES;
 SQL
 		printf '%s' "$p" | bao write database/config/mariadb plugin_name=mysql-database-plugin \
 			connection_url='{{username}}:{{password}}@unix(/run/mysqld/mysqld.sock)/' \
+			root_rotation_statements="ALTER USER '{{username}}'@'localhost' IDENTIFIED BY '{{password}}';" \
 			username=bao password=- allowed_roles=frappe-admin >/dev/null
 		unset p
 		bao write -f database/rotate-root/mariadb >/dev/null
+		touch $mark
 		say "OpenBao manages MariaDB accounts (its own password rotated, known to nobody)"
 	fi
 	bao write database/roles/frappe-admin db_name=mariadb default_ttl=1h max_ttl=2h \
