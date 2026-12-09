@@ -85,6 +85,8 @@ cmd_qr() {
     <entry name="reg_sendregister" overwrite="true">1</entry>
     <entry name="publish" overwrite="true">0</entry>
     <entry name="dial_escape_plus" overwrite="true">0</entry>
+    <entry name="push_notification_allowed" overwrite="true">0</entry>
+    <entry name="remote_push_notification_allowed" overwrite="true">0</entry>
   </section>
   <section name="auth_info_0">
     <entry name="username" overwrite="true">$e</entry>
