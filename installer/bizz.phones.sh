@@ -5,6 +5,7 @@
 #   bizz.phones apply             read the wanted state (JSON, from tofu) on stdin and make the unit match it
 #   bizz.phones show <ext>        print the SIP login for one extension, for setting up a phone by hand
 #   bizz.phones status            registered phones and unit links
+#   bizz.phones rotate <ext>      new SIP password (and Linphone address) for one extension, e.g. after it leaked
 #   bizz.phones qr <ext>          QR code (in the terminal) that sets up the Linphone app for a softphone extension
 #
 # SIP passwords are generated on the unit and kept in its OpenBao (bizz/phones/<ext>: secret, admin), so they
@@ -58,6 +59,18 @@ cmd_qr() {
 	echo "or type the address: $u"
 }
 
+cmd_rotate() {
+	local e=${1:?usage: bizz.phones rotate <ext>}
+	grep -qx "$e" "$STATE" 2>/dev/null || die "extension $e is not managed by bizz.phones"
+	[ -s /var/lib/bizz/phones.want.json ] || die "run ./tofu.sh apply once first"
+	head -c 96 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 24 | bizz.secret put "phones/$e" secret
+	if bizz.secret get "phones/$e" prov >/dev/null 2>&1; then
+		head -c 96 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 20 | bizz.secret put "phones/$e" prov
+	fi
+	cmd_apply < /var/lib/bizz/phones.want.json
+	echo "extension $e has a new password; set the phone up again (desk phones re-sync within the hour)"
+}
+
 cmd_status() {
 	asterisk -rx 'pjsip show contacts' | sed -n '/Contact:/,$p'
 	echo; echo "Unit links:"; asterisk -rx 'pjsip show endpoints' | grep -E '^ Endpoint: +bizz-' || echo " (none)"
@@ -73,6 +86,7 @@ cmd_apply() {
 	[[ "$SITE" =~ ^[1-7][0-9]$ ]] || die "site must be 10-79 (got $SITE)"
 	jq -r '.extensions | keys[]' <<<"$J" | grep -vxE '[1-8][0-9]{3}' && die "extensions must be 1000-8999" || true
 	install -d -m 755 /var/lib/bizz; touch "$STATE"
+	printf '%s\n' "$J" > /var/lib/bizz/phones.want.json # no secrets; lets `rotate` re-apply on its own
 
 	# 1. passwords in OpenBao (generated once, kept on re-runs)
 	local e
@@ -285,5 +299,6 @@ apply) cmd_apply ;;
 show) shift; cmd_show "$@" ;;
 status) cmd_status ;;
 qr) shift; cmd_qr "$@" ;;
-*) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+rotate) shift; cmd_rotate "$@" ;;
+*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
