@@ -26,7 +26,7 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
   - `bizz.tunnel.sh` Cloudflare tunnel (cloudflared) and the unit's home page
   - `bizz.erpbrand.sh` ERPNext branding; `bizz.erp2fa.sh` ERPNext two-factor login (authenticator app)
   - `bizz.otel.sh` OpenTelemetry Collector (health, service checks, logs)
-  - `bizz.phones.sh` FreePBX extensions, calls between units (site codes), provisioning files for Cisco 3PCC phones
+  - `bizz.phones.sh` FreePBX extensions, calls between units (site codes), provisioning files for Cisco 3PCC phones and QR set-up of the Linphone softphone app
   - `bizz.backup.sh` nightly FreePBX + ERPNext backup
   - `collect-sources.sh` copies the source of everything installed to /usr/src/bizzing.sources
 - `site/source.html` template for the public source and licences page, https://bizz.ing/source
