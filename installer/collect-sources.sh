@@ -6,7 +6,7 @@ set -uo pipefail
 OUT=/usr/src/bizzing.sources
 LOG=/var/log/bizzing.sources.log
 exec > >(tee -a "$LOG") 2>&1
-mkdir -p "$OUT"/{debian,asterisk,freepbx,erpnext,installer}
+mkdir -p "$OUT"/{debian,asterisk,freepbx,erpnext,identity,installer}
 export DEBIAN_FRONTEND=noninteractive
 echo "== $(date -u +%FT%TZ) collecting sources into $OUT"
 
@@ -53,7 +53,17 @@ if [ -d /home/frappe/frappe-bench/apps ]; then
 	done
 fi
 
-# 5) This installer (the public build scripts)
+# 5) Workload identity: SPIRE (Apache-2.0) and OpenBao (MPL-2.0), upstream source for the installed versions
+gh_src() {   # name version repo
+	[ -n "$2" ] || return 0
+	[ -f "$OUT/identity/$1-$2.tar.gz" ] && return 0
+	curl -fsSL -o "$OUT/identity/$1-$2.tar.gz" "https://github.com/$3/archive/refs/tags/v$2.tar.gz" ||
+		{ rm -f "$OUT/identity/$1-$2.tar.gz"; echo "$1 $2 source download FAILED"; }
+}
+gh_src spire "$(cat /usr/local/lib/bizz/spire.version 2>/dev/null)" spiffe/spire
+gh_src openbao "$(dpkg-query -W -f='${Version}' openbao 2>/dev/null | sed 's/^v//')" openbao/openbao
+
+# 6) This installer (the public build scripts)
 tar --exclude=pine/unit.env --exclude=pine/preseed.cfg -C /opt -czf "$OUT/installer/bizzing.installer.tar.gz" pine
 [ -f /opt/pine/pub-src.tar.gz ] && cp /opt/pine/pub-src.tar.gz "$OUT/installer/"
 [ -f /opt/pine/NOTICE ] && cp /opt/pine/NOTICE "$OUT/installer/"
@@ -67,6 +77,7 @@ tar --exclude=pine/unit.env --exclude=pine/preseed.cfg -C /opt -czf "$OUT/instal
 	echo "asterisk/  Asterisk $AV upstream source"
 	echo "freepbx/   FreePBX open-source modules as installed, module list, Sangoma packaging where published"
 	echo "erpnext/   Frappe/ERPNext app sources at the installed commits (versions.txt)"
+	echo "identity/  SPIRE and OpenBao upstream source for the installed versions (if installed)"
 	echo "installer/ The scripts that built this unit"
 	echo
 	du -sh "$OUT"/* 2>/dev/null
