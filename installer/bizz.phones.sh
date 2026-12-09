@@ -29,7 +29,9 @@ command -v bizz.secret >/dev/null || die "needs bizz.identity (SPIRE + OpenBao) 
 
 php_core() { # run PHP with FreePBX loaded; the script comes on stdin, arguments in $argv
 	local f; f=$(mktemp /run/bizz.phones.XXXXXX.php); chmod 600 "$f"
-	{ echo '<?php'; echo '$bootstrap_settings["freepbx_auth"] = false; include "/etc/freepbx.conf"; $core = \FreePBX::Core(); $db = \FreePBX::Database();'; cat; } > "$f"
+	{ echo '<?php'; echo '$bootstrap_settings["freepbx_auth"] = false; include "/etc/freepbx.conf"; $core = \FreePBX::Core(); $db = \FreePBX::Database();'
+		# FreePBX turns PHP warnings into fatal errors; module hooks warn about form fields we do not send
+		echo 'error_reporting(E_ALL & ~E_WARNING & ~E_NOTICE & ~E_DEPRECATED);'; cat; } > "$f"
 	local rc=0; php "$f" "$@" || rc=$?; rm -f "$f"; return $rc
 }
 
@@ -83,7 +85,8 @@ foreach ($in["want"] as $ext => $w) {
 	$u = $core->getUser($ext);
 	if (empty($u)) {
 		$r = $core->processQuickCreate("pjsip", $ext, ["name" => $w["name"], "secret" => $w["secret"],
-			"outboundcid" => "", "allow" => "g722&ulaw&alaw", "disallow" => "all"]);
+			"outboundcid" => "", "allow" => "g722&ulaw&alaw", "disallow" => "all",
+			"vm" => "no", "vmpwd" => "", "email" => "", "um" => "no"]);
 		if (empty($r["status"])) { fwrite(STDERR, "extension $ext: " . ($r["message"] ?? "not created") . "\n"); exit(1); }
 		echo "added extension $ext ({$w['name']})\n";
 		$keep[] = $ext;
