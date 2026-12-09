@@ -5,13 +5,13 @@
 #   bizz.phones apply             read the wanted state (JSON, from tofu) on stdin and make the unit match it
 #   bizz.phones show <ext>        print the SIP login for one extension, for setting up a phone by hand
 #   bizz.phones status            registered phones and unit links
-#   bizz.phones rotate <ext>      new SIP password (and Linphone address) for one extension, e.g. after it leaked
+#   bizz.phones rotate <ext>      new SIP password for one extension, e.g. after it leaked
 #   bizz.phones qr <ext>          QR code (in the terminal) that sets up the Linphone app for a softphone extension
 #
 # SIP passwords are generated on the unit and kept in its OpenBao (bizz/phones/<ext>: secret, admin), so they
 # are never in git or in tofu. Unit-to-unit passwords (bizz/trunk/<peer>: secret) are put there by tofu.
-# Softphones (extensions with no MAC) get a Linphone settings file at an unguessable address, LAN only; the
-# free Linphone app (App Store / Google Play) sets itself up by scanning the QR code from `bizz.phones qr <ext>`.
+# Softphones (extensions with no MAC): `bizz.phones qr <ext>` makes a one-time Linphone settings file (LAN only,
+# deleted once fetched or after 15 min) and shows its QR code; the free Linphone app sets itself up from it.
 # Only extensions this script created are changed or removed; ones made in the FreePBX web pages are left alone.
 #
 # Numbering: extensions are 4 digits (1000-8999). Each unit has a 2-digit site code (10-79); from any unit,
@@ -49,12 +49,46 @@ cmd_show() {
 }
 
 cmd_qr() {
-	local e=${1:?usage: bizz.phones qr <ext>} t
+	# A one-time Linphone settings file at a new unguessable address: deleted as soon as a phone has fetched it,
+	# or after 15 minutes, so the address (and the password in it) cannot be reused.
+	local e=${1:?usage: bizz.phones qr <ext>} W=/var/lib/bizz/phones.want.json
 	grep -qx "$e" "$STATE" 2>/dev/null || die "extension $e is not managed by bizz.phones"
-	t=$(bizz.secret get "phones/$e" prov 2>/dev/null) || die "extension $e has no Linphone file (it has a MAC, so it is a desk phone)"
-	local u="http://$(. /opt/pine/unit.env; echo "$IP")/bizz-prov/linphone-$e-$t.xml"
+	[ -s $W ] || die "run ./tofu.sh apply once first"
+	[ -z "$(jq -r --arg e "$e" '.extensions[$e].mac // ""' $W)" ] || die "extension $e has a MAC: it is a desk phone, provisioned by its own file"
 	command -v qrencode >/dev/null || die "qrencode missing: run ./tofu.sh apply again"
-	echo "Linphone: Use SIP account > Fetch remote configuration (scan QR code), with the phone on the unit's Wi-Fi:"
+	local IP name pw t f u
+	IP=$(jq -r .ip $W)
+	name=$(jq -r --arg e "$e" '.extensions[$e].name' $W | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"//g')
+	pw=$(bizz.secret get "phones/$e" secret)
+	t=$(head -c 96 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 20)
+	rm -f "$PROV"/linphone-"$e"-*.xml
+	f="$PROV/linphone-$e-$t.xml"; u="http://$IP/bizz-prov/linphone-$e-$t.xml"
+	umask 027
+	cat > "$f" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns="http://www.linphone.org/xsds/lpconfig.xsd">
+  <section name="proxy_0">
+    <entry name="reg_proxy" overwrite="true">&lt;sip:$IP;transport=udp&gt;</entry>
+    <entry name="reg_identity" overwrite="true">&quot;$name&quot; &lt;sip:$e@$IP&gt;</entry>
+    <entry name="reg_expires" overwrite="true">600</entry>
+    <entry name="reg_sendregister" overwrite="true">1</entry>
+    <entry name="publish" overwrite="true">0</entry>
+    <entry name="dial_escape_plus" overwrite="true">0</entry>
+  </section>
+  <section name="auth_info_0">
+    <entry name="username" overwrite="true">$e</entry>
+    <entry name="userid" overwrite="true">$e</entry>
+    <entry name="passwd" overwrite="true">$pw</entry>
+    <entry name="domain" overwrite="true">$IP</entry>
+  </section>
+</config>
+EOF
+	chown asterisk:asterisk "$f"; chmod 640 "$f"; unset pw
+	systemctl stop "bizz-linphone-$e" 2>/dev/null || true
+	systemd-run --quiet --collect --unit="bizz-linphone-$e" /bin/bash -c \
+		"timeout 900 tail -n0 -F /var/log/apache2/access.log | grep -q -m1 'GET /bizz-prov/linphone-$e-$t.xml HTTP[^\"]*\" 200'; rm -f '$f'"
+	echo "In Linphone: Use SIP account > Fetch remote configuration, and scan with Linphone's own scanner"
+	echo "(not the Camera app). The phone must be on the unit's Wi-Fi. Works once, for 15 minutes:"
 	qrencode -t ANSIUTF8 -m 2 "$u"
 	echo "or type the address: $u"
 }
@@ -64,9 +98,6 @@ cmd_rotate() {
 	grep -qx "$e" "$STATE" 2>/dev/null || die "extension $e is not managed by bizz.phones"
 	[ -s /var/lib/bizz/phones.want.json ] || die "run ./tofu.sh apply once first"
 	head -c 96 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 24 | bizz.secret put "phones/$e" secret
-	if bizz.secret get "phones/$e" prov >/dev/null 2>&1; then
-		head -c 96 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 20 | bizz.secret put "phones/$e" prov
-	fi
 	cmd_apply < /var/lib/bizz/phones.want.json
 	echo "extension $e has a new password; set the phone up again (desk phones re-sync within the hour)"
 }
@@ -240,36 +271,8 @@ EOF
 		chown asterisk:asterisk "$PROV/$mac.xml"; chmod 640 "$PROV/$mac.xml"
 		echo "provisioning file for extension $e: http://$IP/bizz-prov/$mac.xml"
 	done
-	# Linphone settings for softphones (no MAC); the token keeps the address unguessable
+	# softphones (no MAC): Linphone files are made one at a time by `bizz.phones qr <ext>`, see cmd_qr
 	command -v qrencode >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q qrencode >/dev/null || true
-	for e in $(jq -r '.extensions | to_entries[] | select((.value.mac // "") == "") | .key' <<<"$J"); do
-		grep -qx "$e" "$STATE" || continue
-		bizz.secret gen "phones/$e" prov 20
-		name=$(jq -r --arg e "$e" '.extensions[$e].name' <<<"$J" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"//g')
-		pw=$(bizz.secret get "phones/$e" secret)
-		local f="$PROV/linphone-$e-$(bizz.secret get "phones/$e" prov).xml"
-		cat > "$f" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<config xmlns="http://www.linphone.org/xsds/lpconfig.xsd">
-  <section name="proxy_0">
-    <entry name="reg_proxy" overwrite="true">&lt;sip:$IP;transport=udp&gt;</entry>
-    <entry name="reg_identity" overwrite="true">&quot;$name&quot; &lt;sip:$e@$IP&gt;</entry>
-    <entry name="reg_expires" overwrite="true">600</entry>
-    <entry name="reg_sendregister" overwrite="true">1</entry>
-    <entry name="publish" overwrite="true">0</entry>
-    <entry name="dial_escape_plus" overwrite="true">0</entry>
-  </section>
-  <section name="auth_info_0">
-    <entry name="username" overwrite="true">$e</entry>
-    <entry name="userid" overwrite="true">$e</entry>
-    <entry name="passwd" overwrite="true">$pw</entry>
-    <entry name="domain" overwrite="true">$IP</entry>
-  </section>
-</config>
-EOF
-		chown asterisk:asterisk "$f"; chmod 640 "$f"
-		echo "Linphone file for extension $e ready: sudo bizz.phones qr $e"
-	done
 	cat > /etc/apache2/conf-available/bizz-prov.conf.new <<EOF
 # bizz.phones - phone provisioning files, local network only
 <Directory $PROV>
