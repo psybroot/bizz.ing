@@ -278,6 +278,8 @@ StateDirectory=openbao
 StateDirectoryMode=0700
 ExecStart=
 ExecStart=/usr/bin/bao server -config=/etc/bizz/openbao.hcl
+# OpenBao does not always apply socket_group/socket_mode (seen on pine: openbao:openbao 0755), so set them here
+ExecStartPost=+/bin/sh -c 'for i in $(seq 1 30); do [ -S /run/openbao/openbao.sock ] && break; sleep 1; done; chgrp bizzsec /run/openbao/openbao.sock && chmod 660 /run/openbao/openbao.sock'
 C
 )
 	install -d -o openbao -g openbao -m 700 /var/lib/openbao
