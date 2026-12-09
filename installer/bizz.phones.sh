@@ -18,6 +18,8 @@
 # listen; the first PIN is in OpenBao (phones/<ext> vmpin, `bizz.phones show <ext>`); a PIN changed on the
 # phone is kept. Ring groups ("ring_groups": {"6000": {"name","members":[...],"seconds"}}) ring their members
 # together; unanswered calls go to the first member's voicemail. Only groups this script made are changed.
+# Conference rooms ("conferences": {"7000": {"name": "Conference"}}): everyone who dials the number talks
+# together (Asterisk ConfBridge). Cisco phones get line keys 2-5 as speed dials for ring groups, then rooms.
 #
 # Numbering: extensions are 4 digits (1000-8999). Each unit has a 2-digit site code (10-79); from any unit,
 # dial <site><ext> to reach an extension on another unit (pine = 11, so pine's 1001 is 111001 from elsewhere).
@@ -28,6 +30,7 @@
 #    "phone_tz":"GMT-08:00","phone_dst":"start=3/8/7/2;end=11/1/7/2;save=1",
 #    "extensions":{"1001":{"name":"Desk","mac":"aabbccddeeff","voicemail":true}},
 #    "ring_groups":{"6000":{"name":"Everyone","members":["1001","1002"],"seconds":20}},
+#    "conferences":{"7000":{"name":"Conference"}},
 #    "peers":{"oak":{"site":12,"ip":"192.168.2.20"}}}
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)"; exit 1; }
@@ -131,6 +134,11 @@ cmd_apply() {
 		for e in $(jq -r --arg g "$rg" '.ring_groups[$g].members[]' <<<"$J"); do
 			jq -e --arg e "$e" '.extensions | has($e)' <<<"$J" >/dev/null || die "ring group $rg: $e is not an extension in phones.tf"
 		done
+	done
+	local cf
+	for cf in $(jq -r '(.conferences // {}) | keys[]' <<<"$J"); do
+		[[ "$cf" =~ ^[1-8][0-9]{3}$ ]] || die "conference $cf must be 1000-8999"
+		jq -e --arg c "$cf" '(.extensions | has($c)) or ((.ring_groups // {}) | has($c))' <<<"$J" >/dev/null && die "conference $cf uses an extension's or ring group's number"
 	done
 	install -d -m 755 /var/lib/bizz; touch "$STATE" "$RGSTATE"
 	printf '%s\n' "$J" > /var/lib/bizz/phones.want.json # no secrets; lets `rotate` re-apply on its own
@@ -286,6 +294,11 @@ EOF
 			echo "exten => _${psite}XXXX,1,Dial(PJSIP/\${EXTEN:2}@bizz-$peer,60)"
 			echo " same => n,Hangup()"
 		done
+		for cf in $(jq -r '(.conferences // {}) | keys[]' <<<"$J"); do
+			echo "exten => $cf,1,Answer() ; conference: $(jq -r --arg c "$cf" '.conferences[$c].name' <<<"$J")"
+			echo " same => n,ConfBridge(bizz-$cf)"
+			echo " same => n,Hangup()"
+		done
 		cat <<'EOF'
 
 [from-bizz-unit]
@@ -304,7 +317,16 @@ EOF
 	# 4. provisioning files for Cisco 3PCC phones (extensions with a MAC address), LAN only
 	install -d -o asterisk -g asterisk -m 750 "$PROV"
 	find "$PROV" -name '*.xml' -delete
-	local mac name pw admin
+	local mac name pw admin keys="" k=2 num kn
+	# speed-dial line keys on Cisco phones: ring groups, then conference rooms (8865: keys 2-5)
+	while IFS=$'\t' read -r num kn; do
+		[ -n "$num" ] && [ $k -le 5 ] || continue
+		kn=$(printf '%s' "$kn" | tr -d ';=&<>"')
+		keys="$keys  <Extension_${k}_ ua=\"na\">Disabled</Extension_${k}_>
+  <Extended_Function_${k}_ ua=\"na\">fnc=sd;ext=$num@$IP;nme=$kn</Extended_Function_${k}_>
+"
+		k=$((k + 1))
+	done < <(jq -r '((.ring_groups // {}) | to_entries[] | [.key, .value.name]), ((.conferences // {}) | to_entries[] | [.key, .value.name]) | @tsv' <<<"$J")
 	for e in $(jq -r '.extensions | to_entries[] | select((.value.mac // "") != "") | .key' <<<"$J"); do
 		mac=$(jq -r --arg e "$e" '.extensions[$e].mac' <<<"$J" | tr -d ':.-' | tr 'A-F' 'a-f')
 		[[ "$mac" =~ ^[0-9a-f]{12}$ ]] || die "extension $e: bad MAC address"
@@ -324,7 +346,8 @@ EOF
   <Use_Auth_ID_1_ ua="na">No</Use_Auth_ID_1_>
   <Preferred_Codec_1_ ua="na">G722</Preferred_Codec_1_>
   <Voice_Mail_Number ua="na">*97</Voice_Mail_Number>
-  <Admin_Passwd ua="na">$admin</Admin_Passwd>
+  <Dial_Plan_1_ ua="na">(*xx.|[1-8]xxx|[1-7]x[1-8]xxx|xx.)</Dial_Plan_1_>
+$keys  <Admin_Passwd ua="na">$admin</Admin_Passwd>
   <Primary_NTP_Server ua="na">time.cloudflare.com</Primary_NTP_Server>
   <Time_Zone ua="na">$TZ</Time_Zone>
   <Daylight_Saving_Time_Rule ua="na">$DST</Daylight_Saving_Time_Rule>
@@ -359,7 +382,7 @@ EOF
 	fi
 
 	fwconsole reload >/dev/null
-	echo "phones applied on $UNIT (site $SITE): extensions $(paste -sd' ' "$STATE"), ring groups: $(paste -sd' ' "$RGSTATE"), unit links: $(jq -r '.peers | keys | join(" ")' <<<"$J")"
+	echo "phones applied on $UNIT (site $SITE): extensions $(paste -sd' ' "$STATE"), ring groups: $(paste -sd' ' "$RGSTATE"), conferences: $(jq -r '(.conferences // {}) | keys | join(" ")' <<<"$J"), unit links: $(jq -r '.peers | keys | join(" ")' <<<"$J")"
 }
 
 case "${1:-}" in
