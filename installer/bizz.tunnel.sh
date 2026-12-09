@@ -1,13 +1,16 @@
 #!/bin/sh
 # bizz.tunnel: connect this unit to Cloudflare (remotely-managed tunnel) and serve its home page.
 #   sudo sh bizz.tunnel.sh --install <unit> <home host> <pbx host> <erp host or ->
-# The tunnel token is read from /etc/bizz/tunnel.token (written by tofu). Safe to re-run.
+# The tunnel token is kept in OpenBao (bizz/cloudflared/tunnel, put there by tofu). cloudflared runs as its own
+# user and gets the token at start through its SPIFFE identity (bizz.secret exec); it is never written to disk.
+# Safe to re-run.
 # Routing (set in Cloudflare by tofu): home host -> 127.0.0.1:8090 (this page), pbx host -> :80 (FreePBX),
 # erp host -> :8080 (ERPNext). Nothing listens on the internet: cloudflared only connects outbound.
 set -eu
 [ "${1:-}" = --install ] && [ $# -ge 4 ] || { sed -n '2,4p' "$0"; exit 2; }
 UNIT=$2; HOME_HOST=$3; PBX_HOST=$4; ERP_HOST=${5:--}
-[ -s /etc/bizz/tunnel.token ] || { echo "No /etc/bizz/tunnel.token"; exit 1; }
+command -v bizz.secret >/dev/null || { echo "Needs bizz.identity (SPIRE + OpenBao) first"; exit 1; }
+bizz.secret get cloudflared/tunnel token >/dev/null || { echo "No tunnel token in OpenBao (tofu puts it there)"; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 
 # cloudflared from Cloudflare's apt repository
@@ -20,15 +23,33 @@ if ! command -v cloudflared >/dev/null; then
 	apt-get install -y cloudflared
 fi
 
-# (Re)install the service only when the token changed or it is not running
-NEW=$(sha256sum < /etc/bizz/tunnel.token | cut -c1-64)
-OLD=$(cat /etc/bizz/tunnel.token.sha 2>/dev/null || true)
-if [ "$NEW" != "$OLD" ] || ! systemctl is-active -q cloudflared; then
-	cloudflared service uninstall >/dev/null 2>&1 || true
-	cloudflared service install "$(cat /etc/bizz/tunnel.token)"
-	echo "$NEW" > /etc/bizz/tunnel.token.sha
-	chmod 600 /etc/bizz/tunnel.token.sha
-fi
+# Our own unit instead of "cloudflared service install", which puts the token in the unit file.
+grep -qs -- '--token\|tunnel.token' /etc/systemd/system/cloudflared.service && cloudflared service uninstall >/dev/null 2>&1 || true
+rm -f /etc/bizz/tunnel.token /etc/bizz/tunnel.token.sha
+id cloudflared >/dev/null 2>&1 || adduser --system --group --home /nonexistent --no-create-home cloudflared >/dev/null
+usermod -aG bizzsec cloudflared
+cat > /etc/systemd/system/cloudflared.service <<'U'
+[Unit]
+Description=Cloudflare tunnel (token from OpenBao via the unit's SPIFFE identity)
+After=network-online.target spire-agent.service openbao.service
+Wants=network-online.target spire-agent.service openbao.service
+[Service]
+User=cloudflared
+Group=cloudflared
+SupplementaryGroups=bizzsec
+ExecStart=/usr/local/bin/bizz.secret exec cloudflared/tunnel token TUNNEL_TOKEN -- /usr/bin/cloudflared --no-autoupdate tunnel run
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload
+systemctl enable -q cloudflared
+systemctl restart cloudflared   # picks up a new token (tofu re-runs this when the token changes)
 
 # Unit home page on 127.0.0.1:8090 (Apache, which FreePBX already runs)
 install -d -m 755 /var/www/bizz

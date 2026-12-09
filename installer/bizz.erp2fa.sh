@@ -4,9 +4,9 @@
 #                   bizz.erp2fa.sh --show        show the QR code to scan with an authenticator app
 #                   bizz.erp2fa.sh --off         turn it off (e.g. if the phone with the app is lost)
 # The unit has no outgoing email, so the Administrator secret is created here and shown with --show,
-# not emailed by ERPNext. The QR/secret file is /root/erpnext-2fa.txt (root only).
+# not emailed by ERPNext. The otpauth URI is kept in OpenBao (bizz.secret erpnext/2fa uri), not in a file.
 set -euo pipefail
-BENCH=/home/frappe/frappe-bench; SITE=erp.local; OUT=/root/erpnext-2fa.txt
+BENCH=/home/frappe/frappe-bench; SITE=erp.local; OLD=/root/erpnext-2fa.txt
 MODE=${1:---on}; UNIT=${2:-$(hostname -s)}
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)"; exit 1; }
 [ -d "$BENCH/sites/$SITE" ] || { echo "ERPNext is not installed here; nothing to do"; exit 0; }
@@ -43,15 +43,16 @@ case "$MODE" in
 	command -v qrencode >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q qrencode >/dev/null
 	URI=$(py on "bizz $UNIT" | tail -n 1)
 	case "$URI" in otpauth://*) ;; *) echo "could not turn on two-factor login"; exit 1 ;; esac
-	umask 077; printf '%s\n' "$URI" > "$OUT"
+	printf '%s' "$URI" | bizz.secret put erpnext/2fa uri
+	[ -f "$OLD" ] && shred -u "$OLD"
 	echo "ERPNext two-factor login: on (Administrator and System Managers, authenticator app)."
 	echo "Scan the code once with an authenticator app:  sudo bizz.erp2fa --show" ;;
 --show)
-	[ -s "$OUT" ] || { echo "not set up yet: sudo bizz.erp2fa --on"; exit 1; }
-	URI=$(cat "$OUT")
+	URI=$(bizz.secret get erpnext/2fa uri 2>/dev/null || cat "$OLD" 2>/dev/null || true)
+	[ -n "$URI" ] || { echo "not set up yet: sudo bizz.erp2fa --on"; exit 1; }
 	qrencode -t ansiutf8 -m 2 "$URI"
-	echo "Account: Administrator   Issuer: $(sed -n 's/.*issuer=\([^&]*\).*/\1/p' "$OUT" | sed 's/%20/ /g')"
-	echo "Manual key: $(sed -n 's/.*secret=\([^&]*\).*/\1/p' "$OUT")" ;;
+	echo "Account: Administrator   Issuer: $(printf '%s' "$URI" | sed -n 's/.*issuer=\([^&]*\).*/\1/p' | sed 's/%20/ /g')"
+	echo "Manual key: $(printf '%s' "$URI" | sed -n 's/.*secret=\([^&]*\).*/\1/p')" ;;
 --off)
 	py off >/dev/null && echo "ERPNext two-factor login: off" ;;
 *) echo "usage: bizz.erp2fa.sh --on [unit] | --show | --off"; exit 1 ;;

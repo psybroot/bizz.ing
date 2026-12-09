@@ -7,8 +7,11 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
 - Boot menu with a 30-second countdown; refuses to install on anything but a Mac mini 7,1.
 - Debian installer preseeded from a per-unit file; installs to the internal disk only (never USB).
 - First boot: Mac fixes (auto power-on after outage, Wi-Fi/Bluetooth off, sensors), FreePBX 17 via Sangoma's
-  installer with `--opensourceonly`, Squid, ERPNext 15 (nginx :8080), iptables firewall, fail2ban, SSH hardening,
-  unattended Debian security updates.
+  installer with `--opensourceonly`, Squid, ERPNext 15 (nginx :8080), iptables firewall, fail2ban, SSH hardening
+  (keys only when the unit file lists SSH keys; then sudo needs no password), unattended Debian security updates.
+- Workload identity instead of passwords: SPIRE (server + agent, trust domain `<unit>.<domain>`) gives local
+  programs short-lived SPIFFE IDs, and OpenBao (on a unix socket, auto-unsealed) hands each one only its own
+  secrets. ERPNext's MariaDB admin account is made by OpenBao for the install only. No secrets in this repo.
 
 ## Layout
 - `build-usb.sh` builds the FAT32 install stick for one unit
@@ -17,6 +20,8 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
 - `installer/` preseed template, model and disk checks, first-boot service and scripts, plus the tools
   installed on each unit:
   - `bizz.resume.sh` resume or redo first-boot steps; `bizz.console.sh` the console screen
+  - `bizz.identity.sh` SPIRE + OpenBao (install, identities, policies, MariaDB accounts); `bizz.secret.sh` how
+    programs and admins read secrets with their SPIFFE identity (`bizz.secret get|put|gen|exec|whoami`)
   - `bizz.oss.sh` keeps FreePBX to open-source modules only
   - `bizz.tunnel.sh` Cloudflare tunnel (cloudflared) and the unit's home page
   - `bizz.erpbrand.sh` ERPNext branding; `bizz.erp2fa.sh` ERPNext two-factor login (authenticator app)
@@ -32,7 +37,8 @@ Debian 12, FreePBX 17 (Asterisk 22, open-source modules only), a LAN-only Squid 
    to anything but a mounted external volume labelled BIZZ, and never formats it.
 2. Put on its top level `debian-12.15.0-amd64-netinst.iso`, and `vmlinuz` + `initrd.gz` from
    https://deb.debian.org/debian/dists/bookworm/main/installer-amd64/current/images/hd-media/
-3. Create a secrets file outside git: `PBXADMIN_HASH='<output of openssl passwd -6>'`
+3. Create a secrets file outside git: `PBXADMIN_HASH='<output of openssl passwd -6>'` (console password only,
+   if `ADMIN_SSH_KEY` is set in the unit file)
 4. `bash build-usb.sh /Volumes/BIZZ path/to/unit.env path/to/secrets.env`
 
 ## Licences and source code

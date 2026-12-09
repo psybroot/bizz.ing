@@ -1,7 +1,9 @@
 #!/bin/bash
 # OpenTelemetry Collector on a unit: host health, service checks and selected logs, sent over OTLP/HTTP
 # to the operator's collector gateway. Call details and Asterisk logs are NOT sent.
-# Usage (as root): bizz.otel.sh --install <unit> <gateway host> <token file> [version]
+# The gateway token is kept in OpenBao (bizz/otel/gateway, put there by tofu); the collector gets it at start
+# through its SPIFFE identity (bizz.secret exec), so it is not in any config file.
+# Usage (as root): bizz.otel.sh --install <unit> <gateway host> [version]
 #                  bizz.otel.sh --remove
 set -euo pipefail
 MODE=${1:-}; CONF=/etc/otelcol-contrib
@@ -10,9 +12,10 @@ if [ "$MODE" = --remove ]; then
 	systemctl disable --now otelcol-contrib 2>/dev/null || true; apt-get purge -y -q otelcol-contrib || true
 	echo "monitoring removed"; exit 0
 fi
-[ "$MODE" = --install ] || { echo "usage: bizz.otel.sh --install <unit> <gateway host> <token file> [version] | --remove"; exit 1; }
-UNIT=${2:?unit}; GW=${3:?gateway host}; TOKFILE=${4:?token file}; V=${5:-0.166.0}
-TOKEN=$(tr -d '\r\n' < "$TOKFILE"); [ -n "$TOKEN" ] || { echo "empty token"; exit 1; }
+[ "$MODE" = --install ] || { echo "usage: bizz.otel.sh --install <unit> <gateway host> [version] | --remove"; exit 1; }
+UNIT=${2:?unit}; GW=${3:?gateway host}; V=${4:-0.166.0}
+command -v bizz.secret >/dev/null || { echo "Needs bizz.identity (SPIRE + OpenBao) first"; exit 1; }
+bizz.secret get otel/gateway token >/dev/null || { echo "No gateway token in OpenBao (tofu puts it there)"; exit 1; }
 
 if [ "$(dpkg-query -W -f='${Version}' otelcol-contrib 2>/dev/null || true)" != "$V" ]; then
 	D=otelcol-contrib_${V}_linux_amd64.deb; U=https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v$V
@@ -24,6 +27,7 @@ fi
 
 # read access to the logs it ships
 usermod -aG adm otelcol-contrib
+usermod -aG bizzsec otelcol-contrib
 for f in /var/log/pine-firstboot.log /var/log/pine-erpnext.log; do [ -f "$f" ] && chgrp adm "$f" && chmod 640 "$f"; done
 install -d -o otelcol-contrib -g otelcol-contrib -m 750 /var/lib/otelcol-contrib/storage
 
@@ -107,9 +111,21 @@ service:
       exporters: [otlp_http]
 YAML
 grep -v '^OTELCOL_OPTIONS=\|^BIZZ_OTEL_TOKEN=' $CONF/otelcol-contrib.conf 2>/dev/null > $CONF/otelcol-contrib.conf.new || true
-printf 'OTELCOL_OPTIONS="--config=%s/config.yaml"\nBIZZ_OTEL_TOKEN=%s\n' "$CONF" "$TOKEN" >> $CONF/otelcol-contrib.conf.new
+printf 'OTELCOL_OPTIONS="--config=%s/config.yaml"\n' "$CONF" >> $CONF/otelcol-contrib.conf.new
 chgrp otelcol-contrib $CONF/config.yaml.new $CONF/otelcol-contrib.conf.new
 chmod 640 $CONF/config.yaml.new $CONF/otelcol-contrib.conf.new
+# token from OpenBao at start, as user otelcol-contrib (SPIFFE ID .../w/otel)
+install -d -m 755 /etc/systemd/system/otelcol-contrib.service.d
+cat > /etc/systemd/system/otelcol-contrib.service.d/bizz.conf <<'U'
+[Unit]
+After=spire-agent.service openbao.service
+Wants=spire-agent.service openbao.service
+[Service]
+SupplementaryGroups=bizzsec
+ExecStart=
+ExecStart=/usr/local/bin/bizz.secret exec otel/gateway token BIZZ_OTEL_TOKEN -- /usr/bin/otelcol-contrib $OTELCOL_OPTIONS
+U
+systemctl daemon-reload
 BIZZ_OTEL_TOKEN=x /usr/bin/otelcol-contrib validate --config=$CONF/config.yaml.new || { echo "collector config invalid"; exit 1; }
 mv $CONF/config.yaml.new $CONF/config.yaml; mv $CONF/otelcol-contrib.conf.new $CONF/otelcol-contrib.conf
 systemctl enable otelcol-contrib >/dev/null 2>&1; systemctl restart otelcol-contrib; sleep 3

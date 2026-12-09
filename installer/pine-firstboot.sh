@@ -140,15 +140,28 @@ U
 step_ssh() {
 	mkdir -p /etc/ssh/sshd_config.d
 	{ echo "PermitRootLogin no"; echo "AllowUsers pbxadmin"; } > /etc/ssh/sshd_config.d/10-pine.conf
+	# Keys only (one public key per line in ADMIN_SSH_KEY; tofu puts its own key and the operator's there).
+	# pbxadmin's password then works only on the unit's own console (break-glass), and sudo needs none.
 	if [ -n "$ADMIN_SSH_KEY" ]; then
 		install -d -m 700 -o pbxadmin -g pbxadmin /home/pbxadmin/.ssh
-		grep -qxF "$ADMIN_SSH_KEY" /home/pbxadmin/.ssh/authorized_keys 2>/dev/null ||
-			echo "$ADMIN_SSH_KEY" >> /home/pbxadmin/.ssh/authorized_keys
+		touch /home/pbxadmin/.ssh/authorized_keys
+		while IFS= read -r k; do
+			[ -n "$k" ] || continue
+			grep -qxF "$k" /home/pbxadmin/.ssh/authorized_keys || echo "$k" >> /home/pbxadmin/.ssh/authorized_keys
+		done <<< "$ADMIN_SSH_KEY"
 		chown pbxadmin:pbxadmin /home/pbxadmin/.ssh/authorized_keys; chmod 600 /home/pbxadmin/.ssh/authorized_keys
-		echo "PasswordAuthentication no" >> /etc/ssh/sshd_config.d/10-pine.conf
+		{ echo "PasswordAuthentication no"; echo "KbdInteractiveAuthentication no"; } >> /etc/ssh/sshd_config.d/10-pine.conf
+		echo "pbxadmin ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/10-bizz-pbxadmin.new
+		chmod 440 /etc/sudoers.d/10-bizz-pbxadmin.new
+		visudo -cqf /etc/sudoers.d/10-bizz-pbxadmin.new && mv -f /etc/sudoers.d/10-bizz-pbxadmin.new /etc/sudoers.d/10-bizz-pbxadmin
 	fi
 	sshd -t
 	systemctl restart ssh
+}
+
+# Workload identity (SPIRE) and secrets (OpenBao). Before FreePBX/ERPNext, which take their secrets from it.
+step_identity() {
+	bash /opt/pine/bizz.identity.sh --install "$UNIT_NAME" "${DOMAIN:-local}"
 }
 
 step_updates() {
@@ -165,7 +178,7 @@ step_erpnext() {
 	else
 		bash /opt/pine/erpnext-install.sh || { echo "ERPNext install failed, see /var/log/pine-erpnext.log"; return 1; }
 		bash /opt/pine/bizz.erpbrand.sh || echo "ERPNext branding failed (not fatal); re-run: sudo bash /opt/pine/bizz.erpbrand.sh"
-		echo "ERPNext: http://$(ip1):8080  (logins in /root/erpnext-credentials.txt)" > $STATE/erpnext-note
+		echo "ERPNext: http://$(ip1):8080  (Administrator password: sudo bizz.secret get erpnext/admin password)" > $STATE/erpnext-note
 	fi
 	cat $STATE/erpnext-note
 }
@@ -194,6 +207,7 @@ step_console() {
 STEPS="mac:Mac mini fixes
 console:Green console colours
 internet:Waiting for internet
+identity:Workload identity (SPIRE) and secrets store (OpenBao)
 freepbx:Installing FreePBX 17 (30-60 minutes, do not power off)
 opensource:Removing Sangoma commercial modules (open-source only build)
 squid:Squid caching proxy (LAN only, port 3128)

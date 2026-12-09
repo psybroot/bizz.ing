@@ -8,13 +8,14 @@ set -euo pipefail
 exec > >(tee -a /var/log/pine-erpnext.log) 2>&1
 export DEBIAN_FRONTEND=noninteractive
 SITE=erp.local
-rand() { head -c 48 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c "${1:-20}"; }
-CRED=/root/erpnext-credentials.txt
-if [ -f "$CRED" ]; then . "$CRED"; else
-	DB_ADMIN_PASS=$(rand); ERP_ADMIN_PASS=$(rand 16)
-	printf 'DB_ADMIN_PASS=%s\nERP_ADMIN_PASS=%s\n# ERPNext login: Administrator / ERP_ADMIN_PASS at http://<ip>:8080\n' "$DB_ADMIN_PASS" "$ERP_ADMIN_PASS" > "$CRED"
-	chmod 600 "$CRED"
-fi
+# Secrets come from OpenBao (bizz.identity.sh), not from files:
+# - the Administrator password lives in OpenBao: sudo bizz.secret get erpnext/admin password
+# - the MariaDB admin account bench needs is created by OpenBao for this run only (1 h lease) and
+#   dropped again at the end, so there is no standing frappe_admin password anywhere.
+command -v bizz.secret >/dev/null && systemctl is-active -q openbao ||
+	{ echo "ERPNext needs the identity step first (sudo bizz.resume --redo identity)"; exit 1; }
+[ -f /root/erpnext-credentials.txt ] && bash /usr/local/sbin/bizz.identity --install >/dev/null   # moves it into OpenBao
+bizz.secret gen erpnext/admin password 16
 
 echo "== packages"
 # Apache (FreePBX) holds port 80, so a fresh nginx would fail to start with its default site and
@@ -53,9 +54,8 @@ collation-server = utf8mb4_unicode_ci
 default-character-set = utf8mb4
 C
 systemctl restart mariadb
-mysql -e "CREATE USER IF NOT EXISTS 'frappe_admin'@'localhost' IDENTIFIED BY '$DB_ADMIN_PASS'; \
-	ALTER USER 'frappe_admin'@'localhost' IDENTIFIED BY '$DB_ADMIN_PASS'; \
-	GRANT ALL PRIVILEGES ON *.* TO 'frappe_admin'@'localhost' WITH GRANT OPTION; FLUSH PRIVILEGES;"
+mysql -e "DROP USER IF EXISTS 'frappe_admin'@'localhost'"   # standing admin user of earlier builds
+bash /usr/local/sbin/bizz.identity --db
 
 echo "== frappe user and bench"
 id frappe >/dev/null 2>&1 || adduser --disabled-password --gecos "ERPNext" frappe
@@ -68,9 +68,20 @@ F "cd ~ && [ -d frappe-bench/apps/frappe ] || { rm -rf frappe-bench; bench init 
 F "cd ~/frappe-bench && [ -d apps/erpnext ] || bench get-app --branch version-15 erpnext"
 # Site creation needs the bench's own Redis (queue 11000, cache 13000); supervisor runs them later.
 F "cd ~/frappe-bench && for c in config/redis_queue.conf config/redis_cache.conf; do redis-server \$c --daemonize yes; done; sleep 1"
+# MariaDB admin account for bench, made by OpenBao just now (it lives at most as long as this token, 1 h)
+export BAO_ADDR=unix:///run/openbao/openbao.sock
+BAO_TOKEN=$(bizz.secret token); export BAO_TOKEN
+DBC=$(bao read -format=json database/creds/frappe-admin)
+DB_ADMIN_USER=$(jq -r .data.username <<<"$DBC"); DB_ADMIN_PASS=$(jq -r .data.password <<<"$DBC")
+DB_LEASE=$(jq -r .lease_id <<<"$DBC"); unset DBC
+ERP_ADMIN_PASS=$(bizz.secret get erpnext/admin password)
+# fresh token: the one that made the lease may have expired (which would already have dropped the account)
+revoke_db() { BAO_TOKEN=$(BAO_TOKEN="" bizz.secret token 2>/dev/null) bao lease revoke "$DB_LEASE" >/dev/null 2>&1 || true; }
+trap 'rm -f /usr/sbin/policy-rc.d; revoke_db' EXIT
+echo "temporary MariaDB admin $DB_ADMIN_USER (OpenBao lease, dropped at the end)"
 # A site left half-made by an earlier failed run is dropped and created again.
-F "cd ~/frappe-bench && if [ -d sites/$SITE ] && ! bench --site $SITE list-apps 2>/dev/null | grep -q erpnext; then bench drop-site $SITE --force --no-backup --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' || rm -rf sites/$SITE; fi"
-F "cd ~/frappe-bench && [ -d sites/$SITE ] || bench new-site $SITE --db-root-username frappe_admin --db-root-password '$DB_ADMIN_PASS' --admin-password '$ERP_ADMIN_PASS' --install-app erpnext"
+F "cd ~/frappe-bench && if [ -d sites/$SITE ] && ! bench --site $SITE list-apps 2>/dev/null | grep -q erpnext; then bench drop-site $SITE --force --no-backup --db-root-username '$DB_ADMIN_USER' --db-root-password '$DB_ADMIN_PASS' || rm -rf sites/$SITE; fi"
+F "cd ~/frappe-bench && [ -d sites/$SITE ] || bench new-site $SITE --db-root-username '$DB_ADMIN_USER' --db-root-password '$DB_ADMIN_PASS' --admin-password '$ERP_ADMIN_PASS' --install-app erpnext"
 F "cd ~/frappe-bench && bench use $SITE && bench --site $SITE enable-scheduler && bench --site $SITE set-maintenance-mode off"
 F "cd ~/frappe-bench && { yes || true; } | bench set-nginx-port $SITE 8080"
 
@@ -96,4 +107,5 @@ nginx -t
 systemctl restart nginx
 systemctl start supervisor && sleep 2
 supervisorctl reread && supervisorctl update
+revoke_db; unset DB_ADMIN_PASS ERP_ADMIN_PASS BAO_TOKEN
 echo "== ERPNext ready on port 8080"

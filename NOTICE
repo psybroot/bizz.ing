@@ -7,6 +7,8 @@ This appliance installer sets up free and open-source software. Main components 
 - Squid .......................... GPLv2+, https://www.squid-cache.org
 - ERPNext 15 ..................... GPLv3, Frappe Technologies, https://erpnext.com
 - Frappe Framework ............... MIT, https://frappe.io
+- SPIRE (SPIFFE runtime) .......... Apache-2.0, CNCF, https://spiffe.io
+- OpenBao ........................ MPL-2.0, OpenSSF/Linux Foundation, https://openbao.org
 
 "Asterisk", "FreePBX", "Debian", "ERPNext", "Linux" and "Mac mini" are trademarks of their owners.
 This project is not affiliated with or endorsed by them.
