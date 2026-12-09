@@ -16,6 +16,6 @@ This project is not affiliated with or endorsed by them.
 Source code
 - On every unit: /usr/src/bizzing.sources (see INDEX.txt), collected on first boot by installer/collect-sources.sh.
 - Online: https://bizz.ing/source lists each component, version, licence and source download. Source archives for
-  each release are published on GitHub Releases: https://github.com/__GITHUB_REPO__/releases
+  each release are published on GitHub Releases: https://github.com/psybroot/bizz.ing/releases
 - By request: email code@bizz.ing. Valid for at least three years after the last unit of a release is supplied,
   for no more than the cost of physically performing the distribution.

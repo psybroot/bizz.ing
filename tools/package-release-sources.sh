@@ -4,11 +4,11 @@
 # Run as root on a unit after first boot finished collecting sources:
 #   bash package-release-sources.sh <release tag, e.g. v1.0.0> [output dir]
 # Then upload from any machine (nothing here uploads or publishes):
-#   gh release create <tag> --repo __GITHUB_REPO__ --notes-file <out>/RELEASE-NOTES.md <out>/*.tar* <out>/SHA256SUMS
+#   gh release create <tag> --repo psybroot/bizz.ing --notes-file <out>/RELEASE-NOTES.md <out>/*.tar* <out>/SHA256SUMS
 set -euo pipefail
 TAG=${1:?release tag}; OUT=${2:-/root/release-$TAG}
 SRC=/usr/src/bizzing.sources
-REPO_URL="https://github.com/__GITHUB_REPO__/releases/download/$TAG"
+REPO_URL="https://github.com/psybroot/bizz.ing/releases/download/$TAG"
 PART=1900M      # GitHub release assets must be under 2 GiB
 [ -f "$SRC/INDEX.txt" ] || { echo "No $SRC/INDEX.txt - has collect-sources.sh finished? (systemctl status bizzing.sources)"; exit 1; }
 mkdir -p "$OUT"; cd "$OUT"
