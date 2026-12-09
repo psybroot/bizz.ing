@@ -19,3 +19,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Scope of this licence
+
+The MIT licence above covers the original files in this repository written for bizz.ing (build scripts,
+installer scripts, site template and tools). It does not cover:
+
+- installer/sng_freepbx_debian_install.sh, Sangoma Technologies' FreePBX installer, included unmodified
+  under GPL-3.0-or-later (see the licence header in that file).
+- The software these scripts download and install on a unit (Debian, Linux, Asterisk, FreePBX, Squid,
+  ERPNext, Frappe, SPIRE, OpenBao and others). Each keeps its own licence; see NOTICE and
+  https://bizz.ing/source.
