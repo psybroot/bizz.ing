@@ -14,6 +14,11 @@
 # deleted once fetched or after 15 min) and shows its QR code; the free Linphone app sets itself up from it.
 # Only extensions this script created are changed or removed; ones made in the FreePBX web pages are left alone.
 #
+# Voicemail: on by default for each extension ("voicemail": false turns it off). Dial *97 from the phone to
+# listen; the first PIN is in OpenBao (phones/<ext> vmpin, `bizz.phones show <ext>`); a PIN changed on the
+# phone is kept. Ring groups ("ring_groups": {"6000": {"name","members":[...],"seconds"}}) ring their members
+# together; unanswered calls go to the first member's voicemail. Only groups this script made are changed.
+#
 # Numbering: extensions are 4 digits (1000-8999). Each unit has a 2-digit site code (10-79); from any unit,
 # dial <site><ext> to reach an extension on another unit (pine = 11, so pine's 1001 is 111001 from elsewhere).
 # Calls arriving from another unit show the caller as <their site><ext>, so call-back works.
@@ -21,11 +26,13 @@
 # Wanted state on stdin (no secrets):
 #   {"unit":"pine","ip":"192.168.1.151","lan_cidr":"192.168.1.0/24","site":11,
 #    "phone_tz":"GMT-08:00","phone_dst":"start=3/8/7/2;end=11/1/7/2;save=1",
-#    "extensions":{"1001":{"name":"Desk","mac":"aabbccddeeff"}},
+#    "extensions":{"1001":{"name":"Desk","mac":"aabbccddeeff","voicemail":true}},
+#    "ring_groups":{"6000":{"name":"Everyone","members":["1001","1002"],"seconds":20}},
 #    "peers":{"oak":{"site":12,"ip":"192.168.2.20"}}}
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)"; exit 1; }
 STATE=/var/lib/bizz/phones.managed
+RGSTATE=/var/lib/bizz/phones.ringgroups.managed
 PROV=/var/www/html/bizz-prov
 AST=/etc/asterisk
 die() { echo "bizz.phones: $*" >&2; exit 1; }
@@ -46,6 +53,7 @@ cmd_show() {
 	echo "User ID / auth ID: $e"
 	echo "Password: $(bizz.secret get "phones/$e" secret)"
 	echo "Phone web page admin password: $(bizz.secret get "phones/$e" admin 2>/dev/null || echo '(not set)')"
+	echo "Voicemail (*97) first PIN: $(bizz.secret get "phones/$e" vmpin 2>/dev/null || echo '(no voicemail)')"
 }
 
 cmd_qr() {
@@ -116,7 +124,15 @@ cmd_apply() {
 	SITE=$(jq -r .site <<<"$J"); TZ=$(jq -r '.phone_tz // "GMT+00:00"' <<<"$J"); DST=$(jq -r '.phone_dst // ""' <<<"$J")
 	[[ "$SITE" =~ ^[1-7][0-9]$ ]] || die "site must be 10-79 (got $SITE)"
 	jq -r '.extensions | keys[]' <<<"$J" | grep -vxE '[1-8][0-9]{3}' && die "extensions must be 1000-8999" || true
-	install -d -m 755 /var/lib/bizz; touch "$STATE"
+	local rg
+	for rg in $(jq -r '(.ring_groups // {}) | keys[]' <<<"$J"); do
+		[[ "$rg" =~ ^[1-8][0-9]{3}$ ]] || die "ring group $rg must be 1000-8999"
+		jq -e --arg g "$rg" '.extensions | has($g)' <<<"$J" >/dev/null && die "ring group $rg uses an extension's number"
+		for e in $(jq -r --arg g "$rg" '.ring_groups[$g].members[]' <<<"$J"); do
+			jq -e --arg e "$e" '.extensions | has($e)' <<<"$J" >/dev/null || die "ring group $rg: $e is not an extension in phones.tf"
+		done
+	done
+	install -d -m 755 /var/lib/bizz; touch "$STATE" "$RGSTATE"
 	printf '%s\n' "$J" > /var/lib/bizz/phones.want.json # no secrets; lets `rotate` re-apply on its own
 
 	# 1. passwords in OpenBao (generated once, kept on re-runs)
@@ -124,6 +140,9 @@ cmd_apply() {
 	for e in $(jq -r '.extensions | keys[]' <<<"$J"); do
 		bizz.secret gen "phones/$e" secret 24
 		bizz.secret gen "phones/$e" admin 16
+		if [ "$(jq -r --arg e "$e" '.extensions[$e].voicemail | if . == null then true else . end' <<<"$J")" = true ] && ! bizz.secret get "phones/$e" vmpin >/dev/null 2>&1; then
+			printf '%06d' $(( $(od -An -N4 -tu4 /dev/urandom) % 1000000 )) | bizz.secret put "phones/$e" vmpin
+		fi
 	done
 
 	# 2. FreePBX extensions: create, update name/password, remove ones we created that are no longer wanted
@@ -131,12 +150,14 @@ cmd_apply() {
 	local want='{}'
 	for e in $(jq -r '.extensions | keys[]' <<<"$J"); do
 		want=$(N=$(jq -r --arg e "$e" '.extensions[$e].name' <<<"$J") S=$(bizz.secret get "phones/$e" secret) \
-			jq -c --arg e "$e" '. + {($e): {name: env.N, secret: env.S}}' <<<"$want")
+			V=$(jq -r --arg e "$e" '.extensions[$e].voicemail | if . == null then true else . end' <<<"$J") P=$(bizz.secret get "phones/$e" vmpin 2>/dev/null || true) \
+			jq -c --arg e "$e" '. + {($e): {name: env.N, secret: env.S, vm: (env.V == "true"), vmpin: env.P}}' <<<"$want")
 	done
-	jq -n --argjson want "$want" --rawfile m "$STATE" '{want: $want, managed: ($m | split("\n") | map(select(. != "")))}' > "$W"
+	jq -n --argjson want "$want" --rawfile m "$STATE" --rawfile r "$RGSTATE" --argjson rg "$(jq -c '.ring_groups // {}' <<<"$J")" \
+		'{want: $want, managed: ($m | split("\n") | map(select(. != ""))), rg: $rg, rgmanaged: ($r | split("\n") | map(select(. != "")))}' > "$W"
 	unset want
-	local M; M=$(mktemp /run/bizz.phones.XXXXXX.txt)
-	php_core "$W" "$M" <<'PHP'
+	local M MR; M=$(mktemp /run/bizz.phones.XXXXXX.txt); MR=$(mktemp /run/bizz.phones.XXXXXX.txt)
+	php_core "$W" "$M" "$MR" <<'PHP'
 $in = json_decode(file_get_contents($argv[1]), true);
 $keep = [];
 foreach ($in["want"] as $ext => $w) {
@@ -163,8 +184,52 @@ foreach ($in["managed"] as $ext) {
 	if ($ext !== "" && !isset($in["want"][$ext])) { $core->delUser($ext); $core->delDevice($ext); echo "removed extension $ext\n"; }
 }
 file_put_contents($argv[2], $keep ? implode("\n", $keep) . "\n" : "");
+
+// voicemail for the extensions we manage (added once; a PIN changed on the phone is kept)
+$vm = \FreePBX::Modules()->checkStatus("voicemail") ? \FreePBX::Voicemail() : null;
+foreach ($keep as $ext) {
+	$w = $in["want"][$ext];
+	if (!$vm) { if ($w["vm"]) fwrite(STDERR, "voicemail module not installed; no voicemail for $ext\n"); continue; }
+	$has = !empty($vm->getMailbox($ext, false));
+	if ($w["vm"] && !$has) {
+		$vm->addMailbox($ext, ["vm" => "enabled", "name" => $w["name"], "vmpwd" => $w["vmpin"], "pwd" => $w["vmpin"], "email" => "",
+			"passlogin" => "passlogin=no", "attach" => "attach=no", "envelope" => "envelope=no", "vmdelete" => "vmdelete=no", "saycid" => "saycid=no"], false);
+		$db->prepare("UPDATE users SET voicemail = 'default' WHERE extension = ?")->execute([$ext]);
+		\FreePBX::create()->astman->database_put("AMPUSER", "$ext/voicemail", "default");
+		$vm->mapMailBox($ext);
+		echo "voicemail on for $ext\n";
+	} elseif (!$w["vm"] && $has) {
+		$vm->delMailbox($ext, false);
+		$db->prepare("UPDATE users SET voicemail = 'novm' WHERE extension = ?")->execute([$ext]);
+		\FreePBX::create()->astman->database_put("AMPUSER", "$ext/voicemail", "novm");
+		echo "voicemail off for $ext\n";
+	}
+}
+
+// ring groups: ours are rewritten from the wanted state; ones made by hand are left alone
+$rgkeep = [];
+if (!empty($in["rg"]) || !empty($in["rgmanaged"])) {
+	if (!\FreePBX::Modules()->checkStatus("ringgroups")) { fwrite(STDERR, "ringgroups module not installed\n"); exit(1); }
+	$rgm = \FreePBX::Ringgroups();
+	foreach ($in["rg"] as $num => $g) {
+		$num = (string)$num;
+		$exists = !empty($rgm->get($num));
+		if ($exists && !in_array($num, $in["rgmanaged"], true)) { fwrite(STDERR, "ring group $num was made by hand; leaving it alone\n"); continue; }
+		$first = (string)$g["members"][0];
+		$post = (!empty($in["want"][$first]["vm"])) ? "ext-local,vmu$first,1" : "app-blackhole,hangup,1";
+		if ($exists) $rgm->delete($num);
+		$rgm->add($num, "ringall", (string)($g["seconds"] ?? 20), implode("-", $g["members"]), $post, $g["name"],
+			"", "0", "", "", "", "", "Ring", "", "", "default", "", "", "dontcare", "yes", "", "", 1);
+		echo ($exists ? "updated" : "added") . " ring group $num ({$g['name']}: " . implode(" ", $g["members"]) . ")\n";
+		$rgkeep[] = $num;
+	}
+	foreach ($in["rgmanaged"] as $num) {
+		if (!isset($in["rg"][$num])) { $rgm->delete($num); echo "removed ring group $num\n"; }
+	}
+}
+file_put_contents($argv[3], $rgkeep ? implode("\n", $rgkeep) . "\n" : "");
 PHP
-	rm -f "$W"; mv "$M" "$STATE"; chmod 644 "$STATE"
+	rm -f "$W"; mv "$M" "$STATE"; mv "$MR" "$RGSTATE"; chmod 644 "$STATE" "$RGSTATE"
 
 	# 3. links to other bizz units (Asterisk custom files, which FreePBX keeps across reloads)
 	local P="$AST/bizz_units.conf" D="$AST/bizz_dialplan.conf" peer psite pip
@@ -294,7 +359,7 @@ EOF
 	fi
 
 	fwconsole reload >/dev/null
-	echo "phones applied on $UNIT (site $SITE): extensions $(paste -sd' ' "$STATE"), unit links: $(jq -r '.peers | keys | join(" ")' <<<"$J")"
+	echo "phones applied on $UNIT (site $SITE): extensions $(paste -sd' ' "$STATE"), ring groups: $(paste -sd' ' "$RGSTATE"), unit links: $(jq -r '.peers | keys | join(" ")' <<<"$J")"
 }
 
 case "${1:-}" in
