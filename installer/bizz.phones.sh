@@ -185,6 +185,8 @@ foreach ($in["want"] as $ext => $w) {
 		$db->prepare("UPDATE devices SET description=? WHERE id=?")->execute([$w["name"], $ext]);
 		$db->prepare("UPDATE users SET name=? WHERE extension=?")->execute([$w["name"], $ext]);
 		$db->prepare("UPDATE sip SET data=? WHERE id=? AND keyword='callerid'")->execute([$w["name"] . " <$ext>", $ext]);
+		// the dialplan reads the caller name from AstDB, not from the tables above
+		\FreePBX::create()->astman->database_put("AMPUSER", "$ext/cidname", $w["name"]);
 		$keep[] = $ext;
 	} else {
 		fwrite(STDERR, "extension $ext already exists and was made by hand; leaving it alone\n");
